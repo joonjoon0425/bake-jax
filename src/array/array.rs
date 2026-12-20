@@ -94,3 +94,14 @@ impl Array {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::array::Array;
+
+    #[test]
+    #[should_panic]
+    fn shape_data_mismatch() {
+        let _ = Array::from_vec::<i64>(vec![], vec![1, 2]);
+    }
+}
