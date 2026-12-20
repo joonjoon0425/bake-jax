@@ -1,6 +1,5 @@
 use bake_jax::array::Array;
 
-
 pub fn main() {
     let array1 = Array::from_vec(vec![1., 2., 3., 4.], vec![2, 2]);
     let array2 = Array::from_vec(vec![4., 2., 1., 3.], vec![2, 2]);
