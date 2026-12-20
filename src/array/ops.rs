@@ -38,23 +38,6 @@ macro_rules! bin_op {
     }
 }
 
-macro_rules! unary_op_float {
-    ($op_name:tt, $func:expr) => {
-        impl Array {
-            pub fn $op_name(&self) -> Array {
-                match &self.storage {
-                    Storage::Bool(_) => panic!("cannot {} `Bool` typed array", stringify!($op_name)),
-                    Storage::I64(_) => panic!("cannot {} `Integer` typed array", stringify!($op_name)),
-                    Storage::F64(s) => {
-                        let data = s.iter().map($func).collect();
-                        Array::from_vec(data, self.shape().to_vec())
-                    },
-                }
-            }
-        }
-    };
-}
-
 bin_op!(
     add,
     bool: [unsupported],
@@ -134,6 +117,3 @@ bin_op!(
     f64: [unsupported],
     "elementwise or"
 );
-
-unary_op_float!(sin, |&a| a.sin());
-unary_op_float!(cos, |&a| a.sin());
