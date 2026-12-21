@@ -2,9 +2,10 @@
 
 use std::rc::Rc;
 
-use crate::array::{Array, Scalar};
-use crate::dtype::DType;
-use crate::tracer::Tracer;
+use crate::tensor::r#abstract::AbstractArray;
+use crate::tensor::concrete::{Array, Scalar};
+use crate::tensor::dtype::DType;
+use crate::tensor::tracer::Tracer;
 use crate::ops::Op;
 use crate::transform::interpreter::GLOBAL_INTERPRETER;
 
@@ -44,7 +45,7 @@ impl Tensor {
     pub fn zeros_like(tensor: &Tensor) -> Self {
         match tensor {
             Tensor::Concrete(array) => Tensor::Concrete(Rc::new(Array::zeros_like(array))),
-            Tensor::Traced(tracer) => Tensor::Concrete(Rc::new(Array::zeros(tracer.shaped_array.shape.clone(), tracer.shaped_array.dtype)))
+            Tensor::Traced(tracer) => Tensor::Concrete(Rc::new(Array::zeros(tracer.aval().shape, tracer.aval().dtype)))
         }
     }
 
@@ -53,7 +54,7 @@ impl Tensor {
     pub fn ones_like(tensor: &Tensor) -> Self {
         match tensor {
             Tensor::Concrete(array) => Tensor::Concrete(Rc::new(Array::ones_like(array))),
-            Tensor::Traced(tracer) => Tensor::Concrete(Rc::new(Array::ones(tracer.shaped_array.shape.clone(), tracer.shaped_array.dtype)))
+            Tensor::Traced(tracer) => Tensor::Concrete(Rc::new(Array::ones(tracer.aval().shape, tracer.aval().dtype)))
         }
     }
 
@@ -63,7 +64,23 @@ impl Tensor {
     pub fn full_like<S: Scalar>(tensor: &Tensor, value: S) -> Self {
         match tensor {
             Tensor::Concrete(array) => Tensor::Concrete(Rc::new(Array::full_like(array, value))),
-            Tensor::Traced(tracer) => Tensor::Concrete(Rc::new(Array::full(tracer.shaped_array.shape.clone(), value)))
+            Tensor::Traced(tracer) => Tensor::Concrete(Rc::new(Array::full(tracer.aval().shape, value)))
+        }
+    }
+}
+
+impl Tensor {
+    pub fn shape(&self) -> &[usize] {
+        match self {
+            Tensor::Concrete(a) => a.shape(),
+            Tensor::Traced(t) => t.shape(),
+        }
+    }
+
+    pub(crate) fn aval(&self) -> AbstractArray {
+        match self {
+            Tensor::Concrete(a) => a.aval(),
+            Tensor::Traced(a) => a.aval()
         }
     }
 }

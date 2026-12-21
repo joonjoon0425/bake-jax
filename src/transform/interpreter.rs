@@ -5,39 +5,45 @@ use std::rc::Rc;
 
 use crate::ops::Op;
 use crate::tensor::Tensor;
-use crate::transform::interpreter::InterpreterType::Eval;
+use crate::transform::jvp::JvpInterpreter;
+use crate::transform::{eval, jvp};
 
 thread_local! {
     /// global interpreter
-    pub(crate) static GLOBAL_INTERPRETER: RefCell<Rc<Interpreter>> = RefCell::new(Rc::new(Interpreter { ty: InterpreterType::Eval }));
+    pub(crate) static GLOBAL_INTERPRETER: RefCell<Rc<Interpreter>> = RefCell::new(Rc::new(Interpreter::Eval));
 }
 
-/// interpreter struct
-#[derive(Debug)]
-pub struct Interpreter {
-    pub(crate) ty: InterpreterType
+/// interpreter enum
+#[derive(Debug, Clone)]
+pub enum Interpreter {
+    /// evaluation interpreter
+    Eval,
+    /// jacobian-vector product interpreter
+    Jvp(Rc<JvpInterpreter>)
 }
 
 impl Interpreter {
     /// process operation
     pub fn process_op(&self, op: &Op<Tensor>) -> Tensor {
-        match self.ty {
-            Eval => {
-                // all tensors must be `Concrete`
-                let op = op.tensor_to_array();
-                match op {
-                    Op::Add(a, b) => Tensor::Concrete(Rc::new(a.add(&b))),
-                    Op::Mul(a, b) => Tensor::Concrete(Rc::new(a.mul(&b))),
-                }
-            }
+        match self {
+            Interpreter::Eval => eval::process_op_eval(op),
+            Interpreter::Jvp(interpreter) => jvp::process_op_jvp(op, interpreter.clone())
         }
     }
 }
 
-/// types for interpreter
+/// payloads of tracers for corresponding interpreter
 #[derive(Debug, Clone)]
-pub enum InterpreterType {
-    /// evaluation
+pub enum TracerPayload {
+    /// evaluation interpreter payload
     Eval,
-    // forward mode autodiff
+    /// jacobian-vector product interpreter payload
+    Jvp {
+        /// jacobin-vector product interpreter
+        interpreter: Rc<JvpInterpreter>,
+        /// primal (x of $\Delta f (x) v$)
+        primal: Tensor,
+        /// tangent (v of $\Delta f (x) v$)
+        tangent: Option<Tensor>
+    }
 }

@@ -1,6 +1,6 @@
 //! scalar enumeration and trait
 
-use crate::dtype::DType;
+use crate::tensor::dtype::DType;
 use super::storage::Storage;
 
 pub trait Scalar: Sized + Clone + Copy + PartialEq {

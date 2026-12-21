@@ -173,7 +173,8 @@ unary_op!(
 
 #[cfg(test)]
 mod tests {
-    use crate::array::{Array, storage::Storage};
+    use crate::tensor::concrete::array::Array;
+    use crate::tensor::concrete::storage::Storage;
 
     #[test]
     fn add() {
@@ -290,8 +291,8 @@ mod tests {
 /// additional tests by cluade
 #[cfg(test)]
 mod claude_tests {
-    use bake_jax::array::Array;
-    use crate::array::storage::Storage;
+    use crate::tensor::concrete::array::Array;
+    use crate::tensor::concrete::storage::Storage;
 
     /// 값과 shape을 같이 비교 (NaN은 같은 자리에 NaN이면 같다고 봄)
     fn assert_same(output: Array, ans: Array) {

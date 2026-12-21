@@ -6,6 +6,5 @@ mod scalar;
 mod ops;
 
 pub(crate) mod utils;
-
-pub use array::Array;
+pub(crate) use array::Array;
 pub(crate) use scalar::Scalar;

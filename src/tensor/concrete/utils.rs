@@ -22,7 +22,7 @@ pub(crate) fn numel(shape: &[usize]) -> usize {
 
 #[cfg(test)]
 mod test {
-    use crate::array::utils::{contiguous_stride, numel};
+    use crate::tensor::concrete::utils::{contiguous_stride, numel};
 
     fn shape_stride() -> Vec<(Vec<usize>, Vec<usize>)> {
         vec![
