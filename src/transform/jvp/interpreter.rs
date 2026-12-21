@@ -11,12 +11,23 @@ pub struct JvpInterpreter { pub(crate) prev: Rc<Interpreter> }
 
 pub(crate) fn process_op_jvp(op: &Op<Tensor>, interpreter: Rc<JvpInterpreter>) -> Tensor {
     let _guard = InterpreterGuard::new(interpreter.prev.clone());
+    // pull up the tracers to jvp
+    // - zero tangent for constant values
+    // - zero tangent for jvp tracers other than current one
     let op = map_op(op, |t: &Tensor| {
         match t {
+            // zero tangent for constant values
             Tensor::Concrete(_) => (t.clone(), None),
             Tensor::Traced(a) => {
                 match a.payload() {
-                    TracerPayload::Jvp { primal, tangent, .. } => (primal.clone(), tangent.clone()),
+                    TracerPayload::Jvp { primal, tangent, interpreter: other } => {
+                        if Rc::ptr_eq(&interpreter, other) {
+                            (primal.clone(), tangent.clone())
+                        } else {
+                            // zero tangent for jvp tracers other than current one
+                            (t.clone(), None)
+                        }
+                    },
                     _ => (t.clone(), None)
                 }
             }

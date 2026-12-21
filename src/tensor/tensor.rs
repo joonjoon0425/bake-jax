@@ -7,7 +7,7 @@ use crate::tensor::concrete::{Array, Scalar};
 use crate::tensor::dtype::DType;
 use crate::tensor::tracer::Tracer;
 use crate::ops::Op;
-use crate::transform::interpreter::GLOBAL_INTERPRETER;
+use crate::transform::interpreter::get_global_interpreter;
 
 /// tensor type
 #[derive(Debug, Clone)]
@@ -70,6 +70,7 @@ impl Tensor {
 }
 
 impl Tensor {
+    /// get the shape of tensor
     pub fn shape(&self) -> &[usize] {
         match self {
             Tensor::Concrete(a) => a.shape(),
@@ -86,9 +87,9 @@ impl Tensor {
 }
 
 /// binding operation
-/// - all primitive operations goes through this
+/// - all primitive operations goes through this function
 pub fn bind(op: Op<Tensor>) -> Tensor {
-    let top_interpreter = GLOBAL_INTERPRETER.with(|g| g.borrow().clone());
+    let top_interpreter = get_global_interpreter();
     let out = top_interpreter.process_op(&op);
     out
 }

@@ -13,6 +13,8 @@ thread_local! {
     pub(crate) static GLOBAL_INTERPRETER: RefCell<Rc<Interpreter>> = RefCell::new(Rc::new(Interpreter::Eval));
 }
 
+pub(crate) fn get_global_interpreter() -> Rc<Interpreter> { GLOBAL_INTERPRETER.with(|i| i.clone().into_inner()) }
+
 /// interpreter enum
 #[derive(Debug, Clone)]
 pub enum Interpreter {

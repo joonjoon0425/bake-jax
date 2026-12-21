@@ -1,7 +1,7 @@
 //! array module
 
 mod array;
-mod storage;
+pub(crate) mod storage;
 mod scalar;
 mod ops;
 
