@@ -4,6 +4,11 @@
 #![warn(missing_docs)]
 
 pub mod array;
+pub mod dtype;
+pub mod ops;
+pub mod shaped_array;
+pub mod tracer;
+pub mod tensor;
 pub mod transform;
 
 pub extern crate self as bake_jax;

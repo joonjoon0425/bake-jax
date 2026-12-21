@@ -1,0 +1,77 @@
+//! tensor
+
+use std::rc::Rc;
+
+use crate::array::{Array, Scalar};
+use crate::dtype::DType;
+use crate::tracer::Tracer;
+use crate::ops::Op;
+use crate::transform::interpreter::GLOBAL_INTERPRETER;
+
+/// tensor type
+#[derive(Debug, Clone)]
+pub enum Tensor {
+    /// concrete tensor
+    Concrete(Rc<Array>),
+    /// tracer tensor
+    Traced(Rc<Tracer>),
+}
+
+/// constructions
+impl Tensor {
+    /// create `Array` from vector
+    pub fn from_vec<S: Scalar>(data: Vec<S>, shape: Vec<usize>) -> Self {
+        Tensor::Concrete(Rc::new(Array::from_vec(data, shape)))
+    }
+
+    /// create `Array` filled with zero
+    pub fn zeros(shape: Vec<usize>, dtype: DType) -> Self {
+        Tensor::Concrete(Rc::new(Array::zeros(shape, dtype)))
+    }
+
+    /// create array filled with one
+    pub fn ones(shape: Vec<usize>, dtype: DType) -> Self {
+        Tensor::Concrete(Rc::new(Array::ones(shape, dtype)))
+    }
+
+    /// create array filled with given value
+    pub fn full<S: Scalar>(shape: Vec<usize>, value: S) -> Self {
+        Tensor::Concrete(Rc::new(Array::full(shape, value)))
+    }
+
+    /// create array filled with zeros
+    /// - same shape and device as given array
+    pub fn zeros_like(tensor: &Tensor) -> Self {
+        match tensor {
+            Tensor::Concrete(array) => Tensor::Concrete(Rc::new(Array::zeros_like(array))),
+            Tensor::Traced(tracer) => Tensor::Concrete(Rc::new(Array::zeros(tracer.shaped_array.shape.clone(), tracer.shaped_array.dtype)))
+        }
+    }
+
+    /// create array filled with ones
+    /// - same shape and device as given array
+    pub fn ones_like(tensor: &Tensor) -> Self {
+        match tensor {
+            Tensor::Concrete(array) => Tensor::Concrete(Rc::new(Array::ones_like(array))),
+            Tensor::Traced(tracer) => Tensor::Concrete(Rc::new(Array::ones(tracer.shaped_array.shape.clone(), tracer.shaped_array.dtype)))
+        }
+    }
+
+    /// create array filled with given value
+    /// - same shape and device as given array
+    /// - promotes the value to given array dtype
+    pub fn full_like<S: Scalar>(tensor: &Tensor, value: S) -> Self {
+        match tensor {
+            Tensor::Concrete(array) => Tensor::Concrete(Rc::new(Array::full_like(array, value))),
+            Tensor::Traced(tracer) => Tensor::Concrete(Rc::new(Array::full(tracer.shaped_array.shape.clone(), value)))
+        }
+    }
+}
+
+/// binding operation
+/// - all primitive operations goes through this
+pub fn bind(op: Op<Tensor>) -> Tensor {
+    let top_interpreter = GLOBAL_INTERPRETER.with(|g| g.borrow().clone());
+    let out = top_interpreter.process_op(&op);
+    out
+}

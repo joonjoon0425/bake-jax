@@ -1,4 +1,4 @@
-use super::dtype::DType;
+use crate::dtype::DType;
 use super::storage::Storage;
 use super::scalar::{Scalar, ScalarValue};
 use super::utils::*;
