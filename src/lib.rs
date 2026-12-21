@@ -4,4 +4,6 @@
 #![warn(missing_docs)]
 
 pub mod array;
+pub mod transform;
+
 pub extern crate self as bake_jax;

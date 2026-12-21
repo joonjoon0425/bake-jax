@@ -156,6 +156,14 @@ unary_op!(
 );
 
 unary_op!(
+    neg,
+    bool: [unsupported],
+    i64: [|x: i64| -x],
+    f64: [|x: f64| -x],
+    "elementwise negate"
+);
+
+unary_op!(
     tanh,
     bool: [unsupported],
     i64: [unsupported],
@@ -283,8 +291,44 @@ mod tests {
 #[cfg(test)]
 mod claude_tests {
     use bake_jax::array::Array;
+    use crate::array::storage::Storage;
 
-use crate::array::storage::Storage;
+    /// 값과 shape을 같이 비교 (NaN은 같은 자리에 NaN이면 같다고 봄)
+    fn assert_same(output: Array, ans: Array) {
+        assert_eq!(output.shape(), ans.shape(), "shape mismatch");
+        match (output.storage, ans.storage) {
+            (Storage::Bool(o), Storage::Bool(a)) => assert_eq!(o, a),
+            (Storage::I64(o), Storage::I64(a)) => assert_eq!(o, a),
+            (Storage::F64(o), Storage::F64(a)) => {
+                assert_eq!(o.len(), a.len());
+                for (x, y) in o.iter().zip(a.iter()) {
+                    assert!(x == y || (x.is_nan() && y.is_nan()), "{x} vs {y}");
+                }
+            }
+            (o, a) => panic!("dtype mismatch: output {o:?}, ans {a:?}"),
+        }
+    }
+
+    /// f64 허용 오차 비교 (값과 shape)
+    fn assert_close(output: Array, ans: Array, tol: f64) {
+        assert_eq!(output.shape(), ans.shape(), "shape mismatch");
+        match (output.storage, ans.storage) {
+            (Storage::F64(o), Storage::F64(a)) => {
+                assert_eq!(o.len(), a.len());
+                for (x, y) in o.iter().zip(a.iter()) {
+                    assert!((x - y).abs() <= tol * (1.0 + y.abs()), "{x} vs {y}");
+                }
+            }
+            (o, a) => panic!("expected f64: output {o:?}, ans {a:?}"),
+        }
+    }
+
+    fn f64_values(a: &Array) -> Vec<f64> {
+        match &a.storage {
+            Storage::F64(v) => v.clone(),
+            other => panic!("expected f64, got {other:?}"),
+        }
+    }
 
     fn i(v: Vec<i64>, s: Vec<usize>) -> Array { Array::from_vec(v, s) }
     fn f(v: Vec<f64>, s: Vec<usize>) -> Array { Array::from_vec(v, s) }
@@ -437,6 +481,102 @@ use crate::array::storage::Storage;
             }
         }
     }
+
+    #[test]
+    fn neg() {
+        let arr_ans = vec![
+            // i64: 양수 / 음수 / 0 / 최댓값
+            (Array::from_vec(vec![1i64, -2, 0, i64::MAX], vec![2, 2]), Array::from_vec(vec![-1i64, 2, 0, -i64::MAX], vec![2, 2])),
+            // 스칼라
+            (Array::from_vec(vec![7i64], vec![]), Array::from_vec(vec![-7i64], vec![])),
+            // 3-D [2, 1, 3]
+            (Array::from_vec(vec![1i64, -2, 3, -4, 5, -6], vec![2, 1, 3]), Array::from_vec(vec![-1i64, 2, -3, 4, -5, 6], vec![2, 1, 3])),
+            // 빈 배열
+            (Array::from_vec(Vec::<i64>::new(), vec![0]), Array::from_vec(Vec::<i64>::new(), vec![0])),
+            // f64: 무한대, NaN 포함
+            (Array::from_vec(vec![0.5f64, -1.25, f64::INFINITY, f64::NAN], vec![4]), Array::from_vec(vec![-0.5f64, 1.25, f64::NEG_INFINITY, f64::NAN], vec![4])),
+        ];
+        for (arr, ans) in arr_ans {
+            assert_same(arr.neg(), ans);
+        }
+    }
+
+    /// -0.0 == 0.0 이라서 부호는 따로 확인
+    #[test]
+    fn neg_signed_zero() {
+        let out = f64_values(&Array::from_vec(vec![0.0f64, -0.0], vec![2]).neg());
+        assert!(out[0] == 0.0 && out[0].is_sign_negative(), "-(0.0) should be -0.0");
+        assert!(out[1] == 0.0 && out[1].is_sign_positive(), "-(-0.0) should be 0.0");
+    }
+
+    /// 두 번 부호를 바꾸면 원래 값
+    #[test]
+    fn neg_involution() {
+        let x = Array::from_vec(vec![3i64, -8, 0, i64::MAX], vec![4]);
+        assert_same(x.neg().neg(), x.clone());
+        let y = Array::from_vec(vec![0.125f64, -2.5, 1e300], vec![3]);
+        assert_same(y.neg().neg(), y.clone());
+    }
+
+    #[test]
+    fn not() {
+        let arr_ans = vec![
+            // bool: 논리 NOT
+            (Array::from_vec(vec![true, false, false, true], vec![2, 2]), Array::from_vec(vec![false, true, true, false], vec![2, 2])),
+            (Array::from_vec(vec![false], vec![]), Array::from_vec(vec![true], vec![])),
+            (Array::from_vec(Vec::<bool>::new(), vec![0]), Array::from_vec(Vec::<bool>::new(), vec![0])),
+            // i64: 비트 NOT (!x == -x - 1)
+            (Array::from_vec(vec![0i64, -1, 5, i64::MAX], vec![4]), Array::from_vec(vec![-1i64, 0, -6, i64::MIN], vec![4])),
+        ];
+        for (arr, ans) in arr_ans {
+            assert_same(arr.not(), ans);
+        }
+    }
+
+    /// 정확히 떨어지는 값들
+    #[test]
+    fn tanh_exact() {
+        let arr_ans = vec![
+            (Array::from_vec(vec![0.0f64, f64::INFINITY, f64::NEG_INFINITY, f64::NAN], vec![2, 2]), Array::from_vec(vec![0.0f64, 1.0, -1.0, f64::NAN], vec![2, 2])),
+            (Array::from_vec(vec![0.0f64], vec![]), Array::from_vec(vec![0.0f64], vec![])),
+            (Array::from_vec(Vec::<f64>::new(), vec![0]), Array::from_vec(Vec::<f64>::new(), vec![0])),
+        ];
+        for (arr, ans) in arr_ans {
+            assert_same(arr.tanh(), ans);
+        }
+        // tanh(-0.0) == -0.0 (부호 유지)
+        let out = f64_values(&Array::from_vec(vec![-0.0f64], vec![1]).tanh());
+        assert!(out[0] == 0.0 && out[0].is_sign_negative());
+    }
+
+    /// 정의식 (e^{2x} - 1) / (e^{2x} + 1) 와 비교 (작은 |x|에서만; 큰 x는 이 식이 넘침)
+    #[test]
+    fn tanh_matches_definition() {
+        let xs = vec![-3.0f64, -1.0, -0.5, -1e-3, 1e-3, 0.5, 1.0, 3.0];
+        let expected: Vec<f64> = xs.iter().map(|&x| ((2.0 * x).exp() - 1.0) / ((2.0 * x).exp() + 1.0)).collect();
+        assert_close(Array::from_vec(xs, vec![2, 4]).tanh(), Array::from_vec(expected, vec![2, 4]), 1e-12);
+    }
+
+    /// 홀함수: tanh(-x) == -tanh(x), 그리고 |tanh(x)| <= 1
+    #[test]
+    fn tanh_odd_and_bounded() {
+        let xs = vec![0.1f64, 0.7, 2.0, 10.0, 50.0];
+        let pos = f64_values(&Array::from_vec(xs.clone(), vec![5]).tanh());
+        let neg = f64_values(&Array::from_vec(xs.iter().map(|x| -x).collect(), vec![5]).tanh());
+        for (p, n) in pos.iter().zip(neg.iter()) {
+            assert_eq!(*p, -*n);
+            assert!(p.abs() <= 1.0);
+        }
+    }
+
+    // ---- 지원하지 않는 dtype ----
+    #[test] #[should_panic] fn neg_bool_panics() { Array::from_vec(vec![true], vec![1]).neg(); }
+    #[test] #[should_panic] fn not_f64_panics() { Array::from_vec(vec![1.0f64], vec![1]).not(); }
+    #[test] #[should_panic] fn tanh_bool_panics() { Array::from_vec(vec![true], vec![1]).tanh(); }
+    #[test] #[should_panic] fn tanh_i64_panics() { Array::from_vec(vec![1i64], vec![1]).tanh(); }
+    // 빈 배열이어도 지원하지 않는 dtype이면 panic
+    #[test] #[should_panic] fn tanh_i64_empty_panics() { Array::from_vec(Vec::<i64>::new(), vec![0]).tanh(); }
+
 
     // ---- 지원하지 않는 dtype / 잘못된 입력 ----
     #[test] #[should_panic] fn lt_bool_panics() { let x = b(vec![true], vec![1]); x.lt(&x); }
