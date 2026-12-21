@@ -2,7 +2,8 @@
 //! - without `compile`, works eagerly
 //! - the network layer will be styled as `julia`'s `Lux`
 #![warn(missing_docs)]
-pub mod ops;
+pub mod array;
+pub mod primitive;
 pub mod tensor;
 pub mod transform;
 

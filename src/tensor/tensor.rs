@@ -2,12 +2,12 @@
 
 use std::rc::Rc;
 
-use crate::tensor::r#abstract::AbstractArray;
-use crate::tensor::concrete::{Array, Scalar};
+use crate::array::{Array, Scalar};
+use crate::tensor::aval::ShapedArray;
 use crate::tensor::dtype::DType;
 use crate::tensor::tracer::Tracer;
-use crate::ops::Op;
-use crate::transform::interpreter::get_global_interpreter;
+use crate::primitive::Primitive;
+use crate::transform::context::current_interpreter;
 
 /// tensor type
 #[derive(Debug, Clone)]
@@ -77,8 +77,15 @@ impl Tensor {
             Tensor::Traced(t) => t.shape(),
         }
     }
+    /// get the dtype of tensor
+    pub fn dtype(&self) -> DType {
+        match self {
+            Tensor::Concrete(a) => a.dtype(),
+            Tensor::Traced(t) => t.dtype(),
+        }
+    }
 
-    pub(crate) fn aval(&self) -> AbstractArray {
+    pub(crate) fn aval(&self) -> ShapedArray {
         match self {
             Tensor::Concrete(a) => a.aval(),
             Tensor::Traced(a) => a.aval()
@@ -88,8 +95,8 @@ impl Tensor {
 
 /// binding operation
 /// - all primitive operations goes through this function
-pub fn bind(op: Op<Tensor>) -> Tensor {
-    let top_interpreter = get_global_interpreter();
+pub fn bind(op: Primitive<Tensor>) -> Tensor {
+    let top_interpreter = current_interpreter();
     let out = top_interpreter.process_op(&op);
     out
 }

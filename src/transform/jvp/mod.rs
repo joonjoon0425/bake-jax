@@ -1,6 +1,7 @@
 mod interpreter;
-mod transform;
+mod api;
+mod derivative;
 
-pub(crate) use interpreter::{JvpInterpreter, process_op_jvp};
+pub(crate) use interpreter::{JvpInterpreter, process};
 
-pub use transform::jvp;
+pub use api::jvp;

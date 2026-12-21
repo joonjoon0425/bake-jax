@@ -16,7 +16,7 @@ pub fn n_derivative(n: usize, f: impl Fn(Tensor) -> Tensor + Clone, x: Tensor) -
 }
 
 pub fn polynomial(t: Tensor) -> Tensor {
-    derivative(|x| &x * &t, t.clone())
+    -&t - &t
 }
 
 pub fn main() {

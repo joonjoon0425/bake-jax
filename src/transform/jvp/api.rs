@@ -2,14 +2,16 @@ use std::rc::Rc;
 
 use crate::tensor::Tensor;
 use crate::tensor::tracer::Tracer;
-use crate::transform::guard::InterpreterGuard;
-use crate::transform::interpreter::{Interpreter, TracerPayload, get_global_interpreter};
+use crate::transform::context::InterpreterGuard;
+use crate::transform::interpreter::Interpreter;
+use crate::transform::tracer_payload::{Dual, TracerPayload};
+use crate::transform::context::current_interpreter;
 use crate::transform::jvp::JvpInterpreter;
 
 /// jacobian-vector product transformation
 pub fn jvp<F: Fn(Tensor) -> Tensor>(f: F, primal: Tensor, tangent: Option<Tensor>) -> (Tensor, Tensor) {
     // get the current interpreter
-    let current = get_global_interpreter();
+    let current = current_interpreter();
     let jvp_interpreter = Rc::new(JvpInterpreter { prev: current });
     let interpreter = Rc::new(Interpreter::Jvp(jvp_interpreter.clone()));
     
@@ -21,7 +23,7 @@ pub fn jvp<F: Fn(Tensor) -> Tensor>(f: F, primal: Tensor, tangent: Option<Tensor
     let tracer = Tensor::Traced(
         Rc::new(
             Tracer::new(
-                TracerPayload::Jvp { interpreter: jvp_interpreter.clone(), primal, tangent },
+                TracerPayload::Jvp { interpreter: jvp_interpreter.clone(), dual: Dual { primal, tangent } },
                 aval
             )
         )
@@ -33,10 +35,10 @@ pub fn jvp<F: Fn(Tensor) -> Tensor>(f: F, primal: Tensor, tangent: Option<Tensor
         Tensor::Traced(t) => {
             match t.payload() {
                 // the output is traced with jvp...
-                TracerPayload::Jvp { primal, tangent, interpreter: other } => {
+                TracerPayload::Jvp { interpreter: other, dual } => {
                     if Rc::ptr_eq(&jvp_interpreter, other) {
                         // the output tracer is our jvp tracer
-                        (primal.clone(), tangent.clone())
+                        (dual.primal.clone(), dual.tangent.clone())
                     } else {
                         // the output tracer is from outer jvp tracer, which is constant
                         // for example, in d/dx (x * d/dy x)
@@ -44,8 +46,6 @@ pub fn jvp<F: Fn(Tensor) -> Tensor>(f: F, primal: Tensor, tangent: Option<Tensor
                         (output, None)
                     }
                 },
-                // the tracer is not jvp, thus constant
-                _ => (output, None)
             }
         },
         // when the output is concrete (given tracer was not used in `f` and produces constant value)
@@ -65,8 +65,9 @@ mod claude_tests {
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use crate::tensor::Tensor;
-use crate::tensor::concrete::storage::Storage;
-use crate::transform::interpreter::{Interpreter, get_global_interpreter};
+use crate::array::storage::Storage;
+use crate::transform::interpreter::Interpreter;
+use crate::transform::context::current_interpreter;
 use crate::transform::jvp;
 
     /// scalar tensor
@@ -215,7 +216,7 @@ use crate::transform::jvp;
 
     // ---- global interpreter restoration ----
 
-    fn global_is_eval() -> bool { matches!(*get_global_interpreter(), Interpreter::Eval) }
+    fn global_is_eval() -> bool { matches!(*current_interpreter(), Interpreter::Eval) }
 
     #[test]
     fn global_interpreter_restored_after_jvp() {
@@ -240,4 +241,100 @@ use crate::transform::jvp;
         assert!(global_is_eval());
         assert_tensor(&(&s(2.0) + &s(5.0)), &s(7.0));
     }
+
+    // ---- sub / neg ----
+ 
+    /// sub: 양쪽 tangent가 다 있는 경우. d/dx (x^2 - x) = 2x - 1
+    #[test]
+    fn sub_derivative() {
+        let x_ans = vec![
+            (s(3.0), s(5.0)),
+            (s(0.0), s(-1.0)),
+            (s(-1.5), s(-4.0)),
+            (Tensor::from_vec(vec![1.0, 2.0, 0.5, -2.0], vec![2, 2]), Tensor::from_vec(vec![1.0, 3.0, 0.0, -5.0], vec![2, 2])),
+        ];
+        for (x, ans) in x_ans {
+            assert_tensor(&d(|x: Tensor| &x * &x - &x, x), &ans);
+        }
+    }
+ 
+    /// sub: tangent가 한쪽만 있는 경우
+    /// (None, Some) -> -b_t : d/dx (10 - x) = -1
+    /// (Some, None) ->  a_t : d/dx (x - 10) =  1
+    #[test]
+    fn sub_with_constant() {
+        assert_tensor(&d(|x: Tensor| s(10.0) - &x, s(3.0)), &s(-1.0));
+        assert_tensor(&d(|x: Tensor| &x - s(10.0), s(3.0)), &s(1.0));
+        let (primal, _) = jvp(|x: Tensor| s(10.0) - &x, s(3.0), Some(s(1.0)));
+        assert_tensor(&primal, &s(7.0));
+    }
+ 
+    /// sub: 양쪽 다 상수 (None, None) -> tangent 0
+    #[test]
+    fn sub_of_constants() {
+        let (primal, tangent) = jvp(|_x: Tensor| s(10.0) - s(4.0), s(3.0), Some(s(1.0)));
+        assert_tensor(&primal, &s(6.0));
+        assert_tensor(&tangent, &s(0.0));
+    }
+ 
+    /// x - x = 0, 미분도 0
+    #[test]
+    fn sub_self_is_zero() {
+        let (primal, tangent) = jvp(|x: Tensor| &x - &x, s(3.0), Some(s(1.0)));
+        assert_tensor(&primal, &s(0.0));
+        assert_tensor(&tangent, &s(0.0));
+    }
+ 
+    /// d/dx (-x) = -1, d/dx -(x^2) = -2x
+    #[test]
+    fn neg_derivative() {
+        let x_ans = vec![
+            (s(3.0), s(-1.0), s(-6.0)),
+            (s(-0.5), s(-1.0), s(1.0)),
+            (Tensor::from_vec(vec![1.0, -2.0, 0.25], vec![3]), Tensor::from_vec(vec![-1.0, -1.0, -1.0], vec![3]), Tensor::from_vec(vec![-2.0, 4.0, -0.5], vec![3])),
+        ];
+        for (x, ans_neg, ans_neg_sq) in x_ans {
+            assert_tensor(&d(|x: Tensor| -x, x.clone()), &ans_neg);
+            assert_tensor(&d(|x: Tensor| -(&x * &x), x), &ans_neg_sq);
+        }
+    }
+ 
+    /// -(-x) = x 이므로 미분은 1
+    #[test]
+    fn neg_involution() {
+        let (primal, tangent) = jvp(|x: Tensor| -(-x), s(2.5), Some(s(1.0)));
+        assert_tensor(&primal, &s(2.5));
+        assert_tensor(&tangent, &s(1.0));
+    }
+ 
+    /// 상수의 neg: tangent None이 그대로 None -> 0
+    #[test]
+    fn neg_of_constant() {
+        let (primal, tangent) = jvp(|_x: Tensor| -s(5.0), s(3.0), Some(s(1.0)));
+        assert_tensor(&primal, &s(-5.0));
+        assert_tensor(&tangent, &s(0.0));
+    }
+ 
+    /// 고차 미분: f(x) = -(x^3) - x
+    /// f' = -3x^2 - 1, f'' = -6x, f''' = -6
+    #[test]
+    fn sub_neg_higher_order() {
+        let f = |x: Tensor| -(&x * &x * &x) - &x;
+        let x = s(2.0);
+        assert_tensor(&nd(0, f, x.clone()), &s(-10.0));
+        assert_tensor(&nd(1, f, x.clone()), &s(-13.0));
+        assert_tensor(&nd(2, f, x.clone()), &s(-12.0));
+        assert_tensor(&nd(3, f, x), &s(-6.0));
+    }
+ 
+    /// 중첩: 안쪽에서 바깥 tracer를 빼기.
+    /// d/dx [ d/dy (y - x) ] = d/dx 1 = 0, d/dx [ x - d/dy (x*y) ]|_{y=1} = d/dx (x - x) = 0
+    #[test]
+    fn sub_nested_closure() {
+        assert_tensor(&d(|x: Tensor| d(|y: Tensor| &y - &x, s(1.0)), s(2.0)), &s(0.0));
+        assert_tensor(&d(|x: Tensor| &x - d(|y: Tensor| &x * &y, s(1.0)), s(2.0)), &s(0.0));
+        // d/dx [ x * d/dy (x - y) ] = d/dx (-x) = -1
+        assert_tensor(&d(|x: Tensor| &x * d(|y: Tensor| &x - &y, s(1.0)), s(2.0)), &s(-1.0));
+    }
+ 
 }

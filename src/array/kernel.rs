@@ -76,6 +76,14 @@ bin_op!(
 );
 
 bin_op!(
+    sub,
+    bool: [unsupported],
+    i64: [|x, y| x - y],
+    f64: [|x, y| x - y],
+    "elementwise sub"
+);
+
+bin_op!(
     mul,
     bool: [|x, y| x && y],
     i64: [|x, y| x * y],
@@ -173,8 +181,8 @@ unary_op!(
 
 #[cfg(test)]
 mod tests {
-    use crate::tensor::concrete::array::Array;
-    use crate::tensor::concrete::storage::Storage;
+    use crate::array::Array;
+    use crate::array::storage::Storage;
 
     #[test]
     fn add() {
@@ -291,8 +299,8 @@ mod tests {
 /// additional tests by cluade
 #[cfg(test)]
 mod claude_tests {
-    use crate::tensor::concrete::array::Array;
-    use crate::tensor::concrete::storage::Storage;
+    use crate::array::Array;
+    use crate::array::storage::Storage;
 
     /// 값과 shape을 같이 비교 (NaN은 같은 자리에 NaN이면 같다고 봄)
     fn assert_same(output: Array, ans: Array) {
@@ -568,6 +576,52 @@ mod claude_tests {
             assert_eq!(*p, -*n);
             assert!(p.abs() <= 1.0);
         }
+    }
+
+        #[test]
+    fn sub() {
+        let arr1_arr2_ans = vec![
+            // 2x2 i64
+            (Array::from_vec(vec![1i64, 2, 3, 4], vec![2, 2]), Array::from_vec(vec![3i64, -2, -1, 0], vec![2, 2]), Array::from_vec(vec![-2i64, 4, 4, 4], vec![2, 2])),
+            // 스칼라 (shape [])
+            (Array::from_vec(vec![7i64], vec![]), Array::from_vec(vec![-10i64], vec![]), Array::from_vec(vec![17i64], vec![])),
+            // 1-D, 0과 음수, 자기 자신 빼기
+            (Array::from_vec(vec![0i64, -5, 100], vec![3]), Array::from_vec(vec![0i64, -5, 101], vec![3]), Array::from_vec(vec![0i64, 0, -1], vec![3])),
+            // 3-D [2, 1, 3], 크기 1 축 포함
+            (Array::from_vec(vec![10i64, 20, 30, 40, 50, 60], vec![2, 1, 3]), Array::from_vec(vec![1i64, 2, 3, 4, 5, 6], vec![2, 1, 3]), Array::from_vec(vec![9i64, 18, 27, 36, 45, 54], vec![2, 1, 3])),
+            // 빈 배열 (shape [0])
+            (Array::from_vec(Vec::<i64>::new(), vec![0]), Array::from_vec(Vec::<i64>::new(), vec![0]), Array::from_vec(Vec::<i64>::new(), vec![0])),
+            // f64: 2진수로 정확히 표현되는 값만 사용
+            (Array::from_vec(vec![0.5f64, -1.25, 2.0, 0.0], vec![2, 2]), Array::from_vec(vec![0.25f64, 1.25, -3.5, 0.0], vec![2, 2]), Array::from_vec(vec![0.25f64, -2.5, 5.5, 0.0], vec![2, 2])),
+            // f64 1-D, 큰 값과 작은 값
+            (Array::from_vec(vec![2e10f64, -0.125, 3.0], vec![3]), Array::from_vec(vec![1e10f64, -0.125, -3.0], vec![3]), Array::from_vec(vec![1e10f64, 0.0, 6.0], vec![3])),
+        ];
+ 
+        for (arr1, arr2, ans) in arr1_arr2_ans {
+            let output = arr1.sub(&arr2);
+            match (output.storage, ans.storage) {
+                (Storage::Bool(output), Storage::Bool(ans)) => assert_eq!(output, ans),
+                (Storage::I64(output), Storage::I64(ans)) => assert_eq!(output, ans),
+                (Storage::F64(output), Storage::F64(ans)) => assert_eq!(output, ans),
+                _ => unreachable!()
+            }
+        }
+    }
+ 
+    /// x - y == x + (-y)
+    #[test]
+    fn sub_is_add_neg() {
+        let x = Array::from_vec(vec![1.5f64, -2.0, 0.25, 8.0], vec![2, 2]);
+        let y = Array::from_vec(vec![0.5f64, 3.0, -0.75, 8.0], vec![2, 2]);
+        match (x.sub(&y).storage, x.add(&y.neg()).storage) {
+            (Storage::F64(output), Storage::F64(ans)) => assert_eq!(output, ans),
+            _ => unreachable!()
+        }
+    }
+ 
+    /// StableHLO subtract은 bool을 지원하지 않음
+    #[test] #[should_panic] fn sub_bool_panics() {
+        Array::from_vec(vec![true], vec![1]).sub(&Array::from_vec(vec![false], vec![1]));
     }
 
     // ---- 지원하지 않는 dtype ----

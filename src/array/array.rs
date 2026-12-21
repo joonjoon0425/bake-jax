@@ -1,4 +1,4 @@
-use crate::tensor::r#abstract::AbstractArray;
+use crate::tensor::aval::ShapedArray;
 use crate::tensor::dtype::DType;
 use super::storage::Storage;
 use super::scalar::{Scalar, ScalarValue};
@@ -95,14 +95,14 @@ impl Array {
         }
     }
 
-    pub(crate) fn aval(&self) -> AbstractArray {
-        AbstractArray { shape: self.shape.clone(), dtype: self.dtype() }
+    pub(crate) fn aval(&self) -> ShapedArray {
+        ShapedArray { shape: self.shape.clone(), dtype: self.dtype() }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::tensor::concrete::array::Array;
+    use crate::array::Array;
 
     #[test]
     #[should_panic]

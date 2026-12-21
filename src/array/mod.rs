@@ -3,7 +3,7 @@
 mod array;
 pub(crate) mod storage;
 mod scalar;
-mod ops;
+mod kernel;
 
 pub(crate) mod utils;
 pub(crate) use array::Array;

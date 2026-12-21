@@ -1,7 +1,8 @@
 //! transformations which are applied on functions
 
-pub mod interpreter;
-mod guard;
+pub(crate) mod interpreter;
+pub(crate) mod context;
+pub(crate) mod tracer_payload;
 mod eval;
 mod jvp;
 
