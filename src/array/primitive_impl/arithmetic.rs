@@ -1,5 +1,6 @@
-use super::array::Array;
-use super::storage::Storage;
+use crate::array::Array;
+use crate::array::storage::Storage;
+use crate::array::odometer::Odometer;
 
 impl Array {
     pub(crate) fn check_shape(&self, other: &Array) -> bool {
@@ -7,28 +8,50 @@ impl Array {
     }
 }
 
+fn bin_op_odometer<T: Copy, U>(a: &[T], b: &[T], a_odo: Odometer, b_odo: Odometer, f: impl Fn(T, T) -> U) -> Vec<U> {
+    let mut result = Vec::with_capacity(a_odo.len());
+    for (a_idx, b_idx) in a_odo.iter().zip(b_odo.iter()) {
+        result.push(f(a[a_idx], b[b_idx]));
+    }
+    result
+}
+
+fn unary_op_odometer<T: Copy, U>(a: &[T], a_odo: Odometer, f: impl Fn(T) -> U) -> Vec<U> {
+    let mut result = Vec::with_capacity(a_odo.len());
+    for a_idx in a_odo.iter() {
+        result.push(f(a[a_idx]));
+    }
+    result
+}
+
 macro_rules! bin_op {
-    (@arm $op:ident, $dtype:literal, $shape:ident, $a:ident, $b:ident, [unsupported]) => {
+    (@arm $op:ident, $dtype:literal, $shape:ident, $a:ident, $b:ident, $a_odo:ident, $b_odo:ident, [unsupported]) => {
         { let _ = ($a, $b); panic!("{} is not supported for {}", stringify!($op), stringify!($dtype))}
     };
-    (@arm $op:ident, $dtype:literal, $shape:ident, $a:ident, $b:ident, [$f:expr]) => {
-        { let data = $a.iter().zip($b.iter()).map(|(&x, &y)| $f(x, y)).collect(); Array::from_vec(data, $shape) }
+    (@arm $op:ident, $dtype:literal, $shape:ident, $a:ident, $b:ident, $a_odo:ident, $b_odo:ident, [$f:expr]) => {
+        {
+            let data = bin_op_odometer(&$a, &$b, $a_odo, $b_odo, $f);
+            Array::from_vec(data, $shape)
+        }
     };
     ($op:ident, bool: $fb:tt, i64: $fi:tt, f64: $ff:tt, $doc:literal) => {
         impl Array {
             #[doc = $doc]
             pub fn $op(&self, other: &Array) -> Array {
                 assert!(self.check_shape(other), "shape mismatch in {}: self: {:?}, other: {:?}", stringify!($op), self.shape(), other.shape());
+                let a_odo = Odometer::new(self.shape(), self.stride());
+                let b_odo = Odometer::new(other.shape(), other.stride());
+                
                 let shape = self.shape().to_vec();
                 match (&self.storage, &other.storage) {
                     (Storage::Bool(a), Storage::Bool(b)) => {
-                        bin_op!(@arm $op, "bool", shape, a, b, $fb)
+                        bin_op!(@arm $op, "bool", shape, a, b, a_odo, b_odo, $fb)
                     },
                     (Storage::I64(a), Storage::I64(b)) => {
-                        bin_op!(@arm $op, "i64", shape, a, b, $fi)
+                        bin_op!(@arm $op, "i64", shape, a, b, a_odo, b_odo, $fi)
                     },
                     (Storage::F64(a), Storage::F64(b)) => {
-                        bin_op!(@arm $op, "f64", shape, a, b, $ff)
+                        bin_op!(@arm $op, "f64", shape, a, b, a_odo, b_odo, $ff)
                     },
                     _ => { unreachable!() }
                 }
@@ -39,26 +62,27 @@ macro_rules! bin_op {
 }
 
 macro_rules! unary_op {
-    (@arm $op:ident, $dtype:literal, $shape:ident, $a:ident, [unsupported]) => {
+    (@arm $op:ident, $dtype:literal, $shape:ident, $a:ident, $a_odo:ident, [unsupported]) => {
         { let _ = $a; panic!("{} is not supported for {}", stringify!($op), stringify!($dtype))}
     };
-    (@arm $op:ident, $dtype:literal, $shape:ident, $a:ident, [$f:expr]) => {
-        { let data = $a.iter().map(|&x| $f(x)).collect(); Array::from_vec(data, $shape) }
+    (@arm $op:ident, $dtype:literal, $shape:ident, $a:ident, $a_odo:ident, [$f:expr]) => {
+        { let data = unary_op_odometer(&$a, $a_odo, $f); Array::from_vec(data, $shape) }
     };
     ($op:ident, bool: $fb:tt, i64: $fi:tt, f64: $ff:tt, $doc:literal) => {
         impl Array {
             #[doc = $doc]
             pub fn $op(&self) -> Array {
+                let a_odo = Odometer::new(&self.shape, &self.stride);
                 let shape = self.shape().to_vec();
                 match &self.storage {
                     Storage::Bool(a) => {
-                        unary_op!(@arm $op, "bool", shape, a, $fb)
+                        unary_op!(@arm $op, "bool", shape, a, a_odo, $fb)
                     },
                     Storage::I64(a) => {
-                        unary_op!(@arm $op, "i64", shape, a, $fi)
+                        unary_op!(@arm $op, "i64", shape, a, a_odo, $fi)
                     },
                     Storage::F64(a) => {
-                        unary_op!(@arm $op, "f64", shape, a, $ff)
+                        unary_op!(@arm $op, "f64", shape, a, a_odo, $ff)
                     },
                 }
                 
@@ -334,7 +358,7 @@ mod claude_tests {
 
     fn f64_values(a: &Array) -> Vec<f64> {
         match &a.storage {
-            Storage::F64(v) => v.clone(),
+            Storage::F64(v) => v.to_vec(),
             other => panic!("expected f64, got {other:?}"),
         }
     }

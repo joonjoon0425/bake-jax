@@ -38,3 +38,9 @@ pub(crate) fn neg_deriv(opr: Dual) -> Dual {
     let tangent = opr.tangent.map(|t| -t);
     Dual { primal, tangent }
 }
+
+pub(crate) fn broadcast_in_dim_deriv(operand: Dual, shape: Vec<usize>, broadcast_dimensions: Vec<usize>) -> Dual {
+    let primal = operand.primal.broadcast_in_dim(shape.clone(), broadcast_dimensions.clone());
+    let tangent = operand.tangent.map(|t| t.broadcast_in_dim(shape.clone(), broadcast_dimensions.clone()));
+    Dual { primal, tangent }
+}

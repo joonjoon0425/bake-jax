@@ -27,6 +27,15 @@ impl Array {
         }
     }
 
+    pub(crate) fn from_storage(storage: Storage, shape: Vec<usize>, stride: Vec<usize>) -> Self {
+        assert_eq!(shape.len(), stride.len(), "Array::from_storage: shape and stride length mismatch");
+        Self {
+            shape,
+            storage,
+            stride,
+        }
+    }
+
     /// create `Array` filled with zero
     pub fn zeros(shape: Vec<usize>, dtype: DType) -> Self {
         let numel = numel(&shape);
@@ -79,6 +88,12 @@ impl Array {
             ScalarValue::F64(value) => Array::full(shape, value)
         }
     }
+
+    /// check if tensor is contiguous
+    pub fn is_contiguous(&self) -> bool {
+        let contig_stride = contiguous_stride(self.shape());
+        contig_stride == self.stride
+    }
 }
 
 impl Array {
@@ -93,6 +108,14 @@ impl Array {
             Storage::I64(_) => DType::I64,
             Storage::F64(_) => DType::F64,
         }
+    }
+
+    pub(crate) fn storage(&self) -> &Storage {
+        &self.storage
+    }
+
+    pub(crate) fn stride(&self) -> &[usize] {
+        &self.stride
     }
 
     pub(crate) fn aval(&self) -> ShapedArray {

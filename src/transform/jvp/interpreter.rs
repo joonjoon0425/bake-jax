@@ -1,11 +1,11 @@
 use std::rc::Rc;
 
-use crate::primitive::{Primitive, map_primitive};
+use crate::primitive::{Primitive, map_primitive_to};
 use crate::tensor::Tensor;
 use crate::tensor::tracer::Tracer;
 use crate::transform::context::InterpreterGuard;
 use crate::transform::interpreter::Interpreter;
-use crate::transform::jvp::derivative::{add_deriv, mul_deriv, neg_deriv, sub_deriv};
+use crate::transform::jvp::derivative::{add_deriv, broadcast_in_dim_deriv, mul_deriv, neg_deriv, sub_deriv};
 use crate::transform::tracer_payload::{Dual, TracerPayload};
 
 #[derive(Debug)]
@@ -16,7 +16,7 @@ pub(crate) fn process(op: &Primitive<Tensor>, interpreter: Rc<JvpInterpreter>) -
     // pull up the tracers to jvp
     // - zero tangent for constant values
     // - zero tangent for jvp tracers other than current one
-    let op = map_primitive(op, |t: &Tensor| {
+    let op = map_primitive_to(op, |t: &Tensor| {
         match t {
             // zero tangent for constant values
             Tensor::Concrete(_) => Dual { primal: t.clone(), tangent: None },
@@ -46,6 +46,9 @@ pub(crate) fn process(op: &Primitive<Tensor>, interpreter: Rc<JvpInterpreter>) -
         },
         Primitive::Neg(a_dual) => {
             neg_deriv(a_dual)
+        },
+        Primitive::BroadcastInDim { operand, shape, broadcast_dimensions } => {
+            broadcast_in_dim_deriv(operand, shape, broadcast_dimensions)
         }
     };
     let aval = dual.primal.aval();
