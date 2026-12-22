@@ -8,3 +8,8 @@ pub mod tensor;
 pub mod transform;
 
 pub extern crate self as bake_jax;
+/// prelude module for easy use of `bake-jax`
+pub mod prelude {
+    pub use bake_jax::tensor::{Tensor, DType};
+    pub use bake_jax::transform::{jvp};
+}

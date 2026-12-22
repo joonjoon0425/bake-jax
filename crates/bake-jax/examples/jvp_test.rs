@@ -1,5 +1,4 @@
-use bake_jax::tensor::Tensor;
-use bake_jax::transform::jvp;
+use bake_jax::prelude::*;
 
 pub fn derivative(f: impl Fn(Tensor) -> Tensor, x: Tensor) -> Tensor {
     let tangent = Some(Tensor::ones_like(&x));

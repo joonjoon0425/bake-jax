@@ -1,6 +1,15 @@
-[package]
-name = "bake-jax"
+[workspace]
+resolver = "3"
+members = [
+    "crates/bake-jax",
+    "crates/bake-jax-macros",
+]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
+authors = ["Hyoung Joon, Kim"]
+license = "MIT"
+repository = "https://github.com/joonjoon0425/bake-jax"
 
-[dependencies]
+[workspace.dependencies]
