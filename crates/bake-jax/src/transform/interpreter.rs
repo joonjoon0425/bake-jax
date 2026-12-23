@@ -18,7 +18,7 @@ pub enum Interpreter {
 
 impl Interpreter {
     /// process operation
-    pub fn process_op(&self, op: &Primitive<Tensor>) -> Tensor {
+    pub fn process_op(&self, op: Primitive<Tensor>) -> Tensor {
         match self {
             Interpreter::Eval => eval::process(op),
             Interpreter::Jvp(interpreter) => jvp::process(op, interpreter.clone())

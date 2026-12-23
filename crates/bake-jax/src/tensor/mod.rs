@@ -1,7 +1,7 @@
 //! tensors for `bake-jax`
 
 mod tensor;
-pub(crate) mod ops;
+pub mod ops;
 pub(crate) mod dtype;
 pub(crate) mod tracer;
 pub(crate) mod aval;

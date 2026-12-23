@@ -1,25 +1,25 @@
 use std::rc::Rc;
 
-use crate::primitive::{Primitive, map_primitive_to};
+use crate::primitive::{Primitive, map_primitive_into};
 use crate::tensor::Tensor;
 use crate::tensor::tracer::Tracer;
 use crate::transform::context::InterpreterGuard;
 use crate::transform::interpreter::Interpreter;
-use crate::transform::jvp::derivative::{add_deriv, broadcast_in_dim_deriv, mul_deriv, neg_deriv, sub_deriv};
+use crate::transform::jvp::derivative::{add_jvp, broadcast_in_dim_jvp, mul_jvp, neg_jvp, sub_jvp};
 use crate::transform::tracer_payload::{Dual, TracerPayload};
 
 #[derive(Debug)]
 pub struct JvpInterpreter { pub(crate) prev: Rc<Interpreter> }
 
-pub(crate) fn process(op: &Primitive<Tensor>, interpreter: Rc<JvpInterpreter>) -> Tensor {
+pub(crate) fn process(op: Primitive<Tensor>, interpreter: Rc<JvpInterpreter>) -> Tensor {
     let _guard = InterpreterGuard::new(interpreter.prev.clone());
     // pull up the tracers to jvp
     // - zero tangent for constant values
     // - zero tangent for jvp tracers other than current one
-    let op = map_primitive_to(op, |t: &Tensor| {
+    let op = map_primitive_into(op, |t: Tensor| {
         match t {
             // zero tangent for constant values
-            Tensor::Concrete(_) => Dual { primal: t.clone(), tangent: None },
+            Tensor::Concrete(_) => Dual { primal: t, tangent: None },
             Tensor::Traced(a) => {
                 match a.payload() {
                     TracerPayload::Jvp { dual: Dual { primal, tangent }, interpreter: other } => {
@@ -27,7 +27,7 @@ pub(crate) fn process(op: &Primitive<Tensor>, interpreter: Rc<JvpInterpreter>) -
                             Dual { primal: primal.clone(), tangent: tangent.clone() }
                         } else {
                             // zero tangent for jvp tracers other than current one
-                            Dual { primal: t.clone(), tangent: None }
+                            Dual { primal: Tensor::Traced(a), tangent: None }
                         }
                     },
                 }
@@ -36,19 +36,19 @@ pub(crate) fn process(op: &Primitive<Tensor>, interpreter: Rc<JvpInterpreter>) -
     });
     let dual = match op {
         Primitive::Add(a_dual, b_dual) => {
-            add_deriv(a_dual, b_dual)
+            add_jvp(a_dual, b_dual)
         },
         Primitive::Sub(a_dual, b_dual) => {
-            sub_deriv(a_dual, b_dual)
+            sub_jvp(a_dual, b_dual)
         },
         Primitive::Mul(a_dual, b_dual) => {
-            mul_deriv(a_dual, b_dual)
+            mul_jvp(a_dual, b_dual)
         },
         Primitive::Neg(a_dual) => {
-            neg_deriv(a_dual)
+            neg_jvp(a_dual)
         },
         Primitive::BroadcastInDim { operand, shape, broadcast_dimensions } => {
-            broadcast_in_dim_deriv(operand, shape, broadcast_dimensions)
+            broadcast_in_dim_jvp(operand, shape, broadcast_dimensions)
         }
     };
     let aval = dual.primal.aval();

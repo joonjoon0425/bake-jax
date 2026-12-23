@@ -37,8 +37,8 @@ macro_rules! bin_op {
     ($op:ident, bool: $fb:tt, i64: $fi:tt, f64: $ff:tt, $doc:literal) => {
         impl Array {
             #[doc = $doc]
-            pub fn $op(&self, other: &Array) -> Array {
-                assert!(self.check_shape(other), "shape mismatch in {}: self: {:?}, other: {:?}", stringify!($op), self.shape(), other.shape());
+            pub fn $op(self, other: Array) -> Array {
+                assert!(self.check_shape(&other), "shape mismatch in {}: self: {:?}, other: {:?}", stringify!($op), self.shape(), other.shape());
                 let a_odo = Odometer::new(self.shape(), self.stride());
                 let b_odo = Odometer::new(other.shape(), other.stride());
                 
@@ -71,7 +71,7 @@ macro_rules! unary_op {
     ($op:ident, bool: $fb:tt, i64: $fi:tt, f64: $ff:tt, $doc:literal) => {
         impl Array {
             #[doc = $doc]
-            pub fn $op(&self) -> Array {
+            pub fn $op(self) -> Array {
                 let a_odo = Odometer::new(&self.shape, &self.stride);
                 let shape = self.shape().to_vec();
                 match &self.storage {
@@ -231,7 +231,7 @@ mod tests {
         ];
 
         for (arr1, arr2, ans) in arr1_arr2_ans {
-            let output = arr1.add(&arr2);
+            let output = arr1.add(arr2);
             match (output.storage, ans.storage) {
                 (Storage::Bool(output), Storage::Bool(ans)) => assert_eq!(output, ans),
                 (Storage::I64(output), Storage::I64(ans)) => assert_eq!(output, ans),
@@ -263,7 +263,7 @@ mod tests {
             (Array::from_vec(vec![true, false, false], vec![3, 1]), Array::from_vec(vec![true, true, false], vec![3, 1]), Array::from_vec(vec![true, false, false], vec![3, 1])),
         ];
         for (arr1, arr2, ans) in arr1_arr2_ans {
-            let output = arr1.mul(&arr2);
+            let output = arr1.mul(arr2);
             match (output.storage, ans.storage) {
                 (Storage::Bool(output), Storage::Bool(ans)) => assert_eq!(output, ans),
                 (Storage::I64(output), Storage::I64(ans)) => assert_eq!(output, ans),
@@ -277,14 +277,14 @@ mod tests {
     #[should_panic]
     fn i64_or(){
         let arr = Array::from_vec(vec![1i64, 2, 3, 4], vec![2, 2]);
-        arr.or(&arr);
+        arr.clone().or(arr);
     }
 
     #[test]
     #[should_panic]
     fn f64_and(){
         let arr = Array::from_vec(vec![1f64, 2., 3., 4.], vec![2, 2]);
-        arr.and(&arr);
+        arr.clone().and(arr);
     }
 
     #[test]
@@ -292,7 +292,7 @@ mod tests {
     fn dtype_mismatch_add() {
         let arr1 = Array::from_vec(vec![1i64, 2, 3], vec![3]);
         let arr2 = Array::from_vec(vec![1., 2., 3.], vec![3]);
-        arr1.add(&arr2);
+        arr1.add(arr2);
     }
 
     #[test]
@@ -300,7 +300,7 @@ mod tests {
     fn shape_mismatch_add() {
         let arr1 = Array::from_vec(vec![1i64, 2, 3], vec![3]);
         let arr2 = Array::from_vec(vec![1., 2., 3.], vec![1, 3]);
-        arr1.add(&arr2);
+        arr1.add(arr2);
     }
 
     #[test]
@@ -308,7 +308,7 @@ mod tests {
     fn dtype_mismatch_mul() {
         let arr1 = Array::from_vec(vec![1i64, 2, 3], vec![3]);
         let arr2 = Array::from_vec(vec![1., 2., 3.], vec![3]);
-        arr1.mul(&arr2);
+        arr1.mul(arr2);
     }
 
     #[test]
@@ -316,7 +316,7 @@ mod tests {
     fn shape_mismatch_mul() {
         let arr1 = Array::from_vec(vec![1i64, 2, 3], vec![3]);
         let arr2 = Array::from_vec(vec![1., 2., 3.], vec![3, 1]);
-        arr1.mul(&arr2);
+        arr1.mul(arr2);
     }
 }
 
@@ -382,7 +382,7 @@ mod claude_tests {
             (Array::from_vec(Vec::<i64>::new(), vec![0]), Array::from_vec(Vec::<i64>::new(), vec![0]), Array::from_vec(Vec::<bool>::new(), vec![0])),
         ];
         for (a, b, ans) in arr1_arr2_ans {
-            let output = a.lt(&b);
+            let output = a.lt(b);
             if let (Storage::Bool(ans), Storage::Bool(output)) = (ans.storage, output.storage) {
                 assert_eq!(ans, output);
             } else {
@@ -400,7 +400,7 @@ mod claude_tests {
             (Array::from_vec(vec![f64::INFINITY, -2.0], vec![2]), Array::from_vec(vec![f64::INFINITY, -2.0], vec![2]), Array::from_vec(vec![true, true], vec![2])),
         ];
         for (a, b, ans) in arr1_arr2_ans {
-            let output = a.le(&b);
+            let output = a.le(b);
             if let (Storage::Bool(ans), Storage::Bool(output)) = (ans.storage, output.storage) {
                 assert_eq!(ans, output);
             } else {
@@ -418,7 +418,7 @@ mod claude_tests {
             (Array::from_vec(vec![f64::INFINITY, -1.25], vec![2]), Array::from_vec(vec![1e300f64, -1.5], vec![2]), Array::from_vec(vec![true, true], vec![2])),
         ];
         for (a, b, ans) in arr1_arr2_ans {
-            let output = a.gt(&b);
+            let output = a.gt(b);
             if let (Storage::Bool(ans), Storage::Bool(output)) = (ans.storage, output.storage) {
                 assert_eq!(ans, output);
             } else {
@@ -435,7 +435,7 @@ mod claude_tests {
             (Array::from_vec(vec![0.0f64, 0.5, f64::NAN, 1.0], vec![4]), Array::from_vec(vec![-0.0f64, 0.25, 1.0, f64::NAN], vec![4]), Array::from_vec(vec![true, true, false, false], vec![4])),
         ];
         for (a, b, ans) in arr1_arr2_ans {
-            let output = a.ge(&b);
+            let output = a.ge(b);
             if let (Storage::Bool(ans), Storage::Bool(output)) = (ans.storage, output.storage) {
                 assert_eq!(ans, output);
             } else {
@@ -454,7 +454,7 @@ mod claude_tests {
             (Array::from_vec(Vec::<f64>::new(), vec![0]), Array::from_vec(Vec::<f64>::new(), vec![0]), Array::from_vec(Vec::<bool>::new(), vec![0])),
         ];
         for (a, b, ans) in arr1_arr2_ans {
-            let output = a.eq(&b);
+            let output = a.eq(b);
             match (ans.storage, output.storage) {
                 (Storage::Bool(ans), Storage::Bool(output)) => assert_eq!(ans, output),
                 (Storage::I64(ans), Storage::I64(output)) => assert_eq!(ans, output),
@@ -473,7 +473,7 @@ mod claude_tests {
             (Array::from_vec(vec![-0.0f64, f64::NAN, 0.5, f64::INFINITY], vec![2, 2]), Array::from_vec(vec![0.0f64, f64::NAN, 0.5, f64::INFINITY], vec![2, 2]), Array::from_vec(vec![false, true, false, false], vec![2, 2])),
         ];
         for (a, b, ans) in arr1_arr2_ans {
-            let output = a.neq(&b);
+            let output = a.neq(b);
             match (ans.storage, output.storage) {
                 (Storage::Bool(ans), Storage::Bool(output)) => assert_eq!(ans, output),
                 (Storage::I64(ans), Storage::I64(output)) => assert_eq!(ans, output),
@@ -491,7 +491,7 @@ mod claude_tests {
             (Array::from_vec(Vec::<bool>::new(), vec![0]), Array::from_vec(Vec::<bool>::new(), vec![0]), Array::from_vec(Vec::<bool>::new(), vec![0])),
         ];
         for (a, b, ans) in arr1_arr2_ans {
-            let output = a.and(&b);
+            let output = a.and(b);
             match (ans.storage, output.storage) {
                 (Storage::Bool(ans), Storage::Bool(output)) => assert_eq!(ans, output),
                 _ => unreachable!()
@@ -507,7 +507,7 @@ mod claude_tests {
             (Array::from_vec(vec![false, true, false], vec![1, 3]), Array::from_vec(vec![false, false, true], vec![1, 3]), Array::from_vec(vec![false, true, true], vec![1, 3])),
         ];
         for (a, b, ans) in arr1_arr2_ans {
-            let output = a.or(&b);
+            let output = a.or(b);
             match (ans.storage, output.storage) {
                 (Storage::Bool(ans), Storage::Bool(output)) => assert_eq!(ans, output),
                 _ => unreachable!()
@@ -546,9 +546,9 @@ mod claude_tests {
     #[test]
     fn neg_involution() {
         let x = Array::from_vec(vec![3i64, -8, 0, i64::MAX], vec![4]);
-        assert_same(x.neg().neg(), x.clone());
+        assert_same(x.clone().neg().neg(), x.clone());
         let y = Array::from_vec(vec![0.125f64, -2.5, 1e300], vec![3]);
-        assert_same(y.neg().neg(), y.clone());
+        assert_same(y.clone().neg().neg(), y.clone());
     }
 
     #[test]
@@ -622,7 +622,7 @@ mod claude_tests {
         ];
  
         for (arr1, arr2, ans) in arr1_arr2_ans {
-            let output = arr1.sub(&arr2);
+            let output = arr1.sub(arr2);
             match (output.storage, ans.storage) {
                 (Storage::Bool(output), Storage::Bool(ans)) => assert_eq!(output, ans),
                 (Storage::I64(output), Storage::I64(ans)) => assert_eq!(output, ans),
@@ -637,7 +637,7 @@ mod claude_tests {
     fn sub_is_add_neg() {
         let x = Array::from_vec(vec![1.5f64, -2.0, 0.25, 8.0], vec![2, 2]);
         let y = Array::from_vec(vec![0.5f64, 3.0, -0.75, 8.0], vec![2, 2]);
-        match (x.sub(&y).storage, x.add(&y.neg()).storage) {
+        match (x.clone().sub(y.clone()).storage, x.add(y.neg()).storage) {
             (Storage::F64(output), Storage::F64(ans)) => assert_eq!(output, ans),
             _ => unreachable!()
         }
@@ -645,7 +645,7 @@ mod claude_tests {
  
     /// StableHLO subtract은 bool을 지원하지 않음
     #[test] #[should_panic] fn sub_bool_panics() {
-        Array::from_vec(vec![true], vec![1]).sub(&Array::from_vec(vec![false], vec![1]));
+        Array::from_vec(vec![true], vec![1]).sub(Array::from_vec(vec![false], vec![1]));
     }
 
     // ---- 지원하지 않는 dtype ----
@@ -658,18 +658,18 @@ mod claude_tests {
 
 
     // ---- 지원하지 않는 dtype / 잘못된 입력 ----
-    #[test] #[should_panic] fn lt_bool_panics() { let x = b(vec![true], vec![1]); x.lt(&x); }
-    #[test] #[should_panic] fn le_bool_panics() { let x = b(vec![true], vec![1]); x.le(&x); }
-    #[test] #[should_panic] fn gt_bool_panics() { let x = b(vec![true], vec![1]); x.gt(&x); }
-    #[test] #[should_panic] fn ge_bool_panics() { let x = b(vec![true], vec![1]); x.ge(&x); }
-    #[test] #[should_panic] fn and_i64_panics() { let x = i(vec![1], vec![1]); x.and(&x); }
-    #[test] #[should_panic] fn and_f64_panics() { let x = f(vec![1.0], vec![1]); x.and(&x); }
-    #[test] #[should_panic] fn or_i64_panics() { let x = i(vec![1], vec![1]); x.or(&x); }
-    #[test] #[should_panic] fn or_f64_panics() { let x = f(vec![1.0], vec![1]); x.or(&x); }
+    #[test] #[should_panic] fn lt_bool_panics() { let x = b(vec![true], vec![1]); x.clone().lt(x); }
+    #[test] #[should_panic] fn le_bool_panics() { let x = b(vec![true], vec![1]); x.clone().le(x); }
+    #[test] #[should_panic] fn gt_bool_panics() { let x = b(vec![true], vec![1]); x.clone().gt(x); }
+    #[test] #[should_panic] fn ge_bool_panics() { let x = b(vec![true], vec![1]); x.clone().ge(x); }
+    #[test] #[should_panic] fn and_i64_panics() { let x = i(vec![1], vec![1]); x.clone().and(x); }
+    #[test] #[should_panic] fn and_f64_panics() { let x = f(vec![1.0], vec![1]); x.clone().and(x); }
+    #[test] #[should_panic] fn or_i64_panics() { let x = i(vec![1], vec![1]); x.clone().or(x); }
+    #[test] #[should_panic] fn or_f64_panics() { let x = f(vec![1.0], vec![1]); x.clone().or(x); }
     // 빈 배열이어도 지원하지 않는 dtype이면 panic
-    #[test] #[should_panic] fn lt_bool_empty_panics() { let x = b(vec![], vec![0]); x.lt(&x); }
+    #[test] #[should_panic] fn lt_bool_empty_panics() { let x = b(vec![], vec![0]); x.clone().lt(x); }
     // dtype 불일치
-    #[test] #[should_panic] fn add_dtype_mismatch_panics() { i(vec![1], vec![1]).add(&f(vec![1.0], vec![1])); }
+    #[test] #[should_panic] fn add_dtype_mismatch_panics() { i(vec![1], vec![1]).add(f(vec![1.0], vec![1])); }
     // shape 불일치 (원소 수가 같아도)
-    #[test] #[should_panic] fn add_shape_mismatch_panics() { i(vec![1, 2, 3, 4], vec![2, 2]).add(&i(vec![1, 2, 3, 4], vec![4])); }
+    #[test] #[should_panic] fn add_shape_mismatch_panics() { i(vec![1, 2, 3, 4], vec![2, 2]).add(i(vec![1, 2, 3, 4], vec![4])); }
 }

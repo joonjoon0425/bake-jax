@@ -15,7 +15,7 @@ pub(crate) fn assert_broadcast_in_dim(operand_shape: &[usize], shape: &[usize], 
 }
 
 impl Array {
-    pub fn broadcast_in_dim(&self, shape: Vec<usize>, broadcast_dimensions: Vec<usize>) -> Array {
+    pub fn broadcast_in_dim(self, shape: Vec<usize>, broadcast_dimensions: Vec<usize>) -> Array {
         assert_broadcast_in_dim(self.shape(), &shape, &broadcast_dimensions);
         let original_stride = self.stride();
         let mut result_stride = vec![0; shape.len()];
@@ -99,7 +99,7 @@ mod claude_tests {
     #[test]
     fn shares_storage() {
         let operand = i64s(vec![1, 2, 3], vec![3]);
-        let output = operand.broadcast_in_dim(vec![4, 3], vec![1]);
+        let output = operand.clone().broadcast_in_dim(vec![4, 3], vec![1]);
         match (&operand.storage, &output.storage) {
             (Storage::I64(a), Storage::I64(b)) => assert!(Rc::ptr_eq(a, b)),
             _ => unreachable!()
@@ -156,7 +156,7 @@ mod claude_tests {
                         });
                         data[offset]
                     }).collect();
-                    assert_same(&operand.broadcast_in_dim(shape.clone(), dims), &i64s(ans, shape.clone()));
+                    assert_same(&operand.clone().broadcast_in_dim(shape.clone(), dims), &i64s(ans, shape.clone()));
                 }
             }
         }
@@ -208,13 +208,13 @@ mod claude_tests {
             i64s(vec![6, 5, 4, 3, 2, 1], vec![3, 2]),
         ];
         for a in views.iter() {
-            assert_same(&a.neg(), &a.contiguous().neg());
+            assert_same(&a.clone().neg(), &a.contiguous().neg());
             for b in views.iter() {
                 let (ca, cb) = (a.contiguous(), b.contiguous());
-                assert_same(&a.add(b), &ca.add(&cb));
-                assert_same(&a.sub(b), &ca.sub(&cb));
-                assert_same(&a.mul(b), &ca.mul(&cb));
-                assert_same(&a.lt(b), &ca.lt(&cb));
+                assert_same(&a.clone().add(b.clone()), &ca.clone().add(cb.clone()));
+                assert_same(&a.clone().sub(b.clone()), &ca.clone().sub(cb.clone()));
+                assert_same(&a.clone().mul(b.clone()), &ca.clone().mul(cb.clone()));
+                assert_same(&a.clone().lt(b.clone()), &ca.clone().lt(cb));
             }
         }
     }
@@ -223,14 +223,14 @@ mod claude_tests {
     #[test]
     fn kernels_on_views_values() {
         let t = i64s(vec![1, 2, 3, 4, 5, 6], vec![2, 3]).broadcast_in_dim(vec![3, 2], vec![1, 0]);
-        assert_same(&t.neg(), &i64s(vec![-1, -4, -2, -5, -3, -6], vec![3, 2]));
+        assert_same(&t.clone().neg(), &i64s(vec![-1, -4, -2, -5, -3, -6], vec![3, 2]));
         // 스칼라 곱 = broadcast + mul
         let two = i64s(vec![2], vec![]).broadcast_in_dim(vec![3, 2], vec![]);
-        assert_same(&two.mul(&t), &i64s(vec![2, 8, 4, 10, 6, 12], vec![3, 2]));
+        assert_same(&two.mul(t), &i64s(vec![2, 8, 4, 10, 6, 12], vec![3, 2]));
         // [1, 2, 3]을 행마다, [10, 20]을 열마다
         let row = i64s(vec![1, 2, 3], vec![3]).broadcast_in_dim(vec![2, 3], vec![1]);
         let col = i64s(vec![10, 20], vec![2]).broadcast_in_dim(vec![2, 3], vec![0]);
-        assert_same(&row.add(&col), &i64s(vec![11, 12, 13, 21, 22, 23], vec![2, 3]));
-        assert_same(&row.sub(&col), &i64s(vec![-9, -8, -7, -19, -18, -17], vec![2, 3]));
+        assert_same(&row.clone().add(col.clone()), &i64s(vec![11, 12, 13, 21, 22, 23], vec![2, 3]));
+        assert_same(&row.sub(col), &i64s(vec![-9, -8, -7, -19, -18, -17], vec![2, 3]));
     }
 }

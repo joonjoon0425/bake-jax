@@ -1,6 +1,7 @@
 use crate::transform::tracer_payload::Dual;
+use crate::tensor::ops::TensorViewOps;
 
-pub(crate) fn add_deriv(lhs: Dual, rhs: Dual) -> Dual {
+pub(crate) fn add_jvp(lhs: Dual, rhs: Dual) -> Dual {
     let primal = lhs.primal + rhs.primal;
     let tangent = match (lhs.tangent, rhs.tangent) {
         (Some(lhs_t), Some(rhs_t)) => Some(lhs_t + rhs_t),
@@ -11,7 +12,7 @@ pub(crate) fn add_deriv(lhs: Dual, rhs: Dual) -> Dual {
     Dual { primal, tangent }
 }
 
-pub(crate) fn mul_deriv(lhs: Dual, rhs: Dual) -> Dual {
+pub(crate) fn mul_jvp(lhs: Dual, rhs: Dual) -> Dual {
     let primal = &lhs.primal * &rhs.primal;
     let tangent = match (&lhs.tangent, &rhs.tangent) {
         (Some(lhs_t), Some(rhs_t)) => Some(lhs_t * rhs.primal + rhs_t * lhs.primal),
@@ -22,7 +23,7 @@ pub(crate) fn mul_deriv(lhs: Dual, rhs: Dual) -> Dual {
     Dual { primal, tangent }
 }
 
-pub(crate) fn sub_deriv(lhs: Dual, rhs: Dual) -> Dual {
+pub(crate) fn sub_jvp(lhs: Dual, rhs: Dual) -> Dual {
     let primal = lhs.primal - rhs.primal;
     let tangent = match (lhs.tangent, rhs.tangent) {
         (Some(a_t), Some(b_t)) => Some(a_t - b_t),
@@ -33,13 +34,13 @@ pub(crate) fn sub_deriv(lhs: Dual, rhs: Dual) -> Dual {
     Dual { primal, tangent }
 }
 
-pub(crate) fn neg_deriv(opr: Dual) -> Dual {
+pub(crate) fn neg_jvp(opr: Dual) -> Dual {
     let primal = -opr.primal;
     let tangent = opr.tangent.map(|t| -t);
     Dual { primal, tangent }
 }
 
-pub(crate) fn broadcast_in_dim_deriv(operand: Dual, shape: Vec<usize>, broadcast_dimensions: Vec<usize>) -> Dual {
+pub(crate) fn broadcast_in_dim_jvp(operand: Dual, shape: Vec<usize>, broadcast_dimensions: Vec<usize>) -> Dual {
     let primal = operand.primal.broadcast_in_dim(shape.clone(), broadcast_dimensions.clone());
     let tangent = operand.tangent.map(|t| t.broadcast_in_dim(shape.clone(), broadcast_dimensions.clone()));
     Dual { primal, tangent }

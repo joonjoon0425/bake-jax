@@ -93,10 +93,12 @@ impl Tensor {
     }
 }
 
+impl Into<Tensor> for &Tensor { fn into(self) -> Tensor { self.clone() } }
+
 /// binding operation
 /// - all primitive operations goes through this function
 pub fn bind(op: Primitive<Tensor>) -> Tensor {
     let top_interpreter = current_interpreter();
-    let out = top_interpreter.process_op(&op);
+    let out = top_interpreter.process_op(op);
     out
 }

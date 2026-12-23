@@ -23,6 +23,7 @@ pub enum Primitive<T> {
     }
 }
 
+#[allow(unused)]
 pub(crate) fn map_primitive_to<X, Y>(op: &Primitive<X>, f: impl Fn(&X) -> Y) -> Primitive<Y> {
     match op {
         Primitive::Add(a, b) => Primitive::Add(f(a), f(b)),
