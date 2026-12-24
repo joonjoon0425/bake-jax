@@ -4,7 +4,7 @@ use crate::array::odometer::Odometer;
 
 impl Array {
     pub(crate) fn check_shape(&self, other: &Array) -> bool {
-        self.shape == other.shape
+        self.layout.shape() == other.layout.shape()
     }
 }
 
@@ -39,8 +39,8 @@ macro_rules! bin_op {
             #[doc = $doc]
             pub fn $op(self, other: Array) -> Array {
                 assert!(self.check_shape(&other), "shape mismatch in {}: self: {:?}, other: {:?}", stringify!($op), self.shape(), other.shape());
-                let a_odo = Odometer::new(self.shape(), self.stride());
-                let b_odo = Odometer::new(other.shape(), other.stride());
+                let a_odo = Odometer::new(self.layout());
+                let b_odo = Odometer::new(other.layout());
                 
                 let shape = self.shape().to_vec();
                 match (&self.storage, &other.storage) {
@@ -72,7 +72,7 @@ macro_rules! unary_op {
         impl Array {
             #[doc = $doc]
             pub fn $op(self) -> Array {
-                let a_odo = Odometer::new(&self.shape, &self.stride);
+                let a_odo = Odometer::new(self.layout());
                 let shape = self.shape().to_vec();
                 match &self.storage {
                     Storage::Bool(a) => {

@@ -1,6 +1,7 @@
 //! array module
 
 mod array;
+pub(crate) mod layout;
 pub(crate) mod storage;
 mod scalar;
 mod kernel;

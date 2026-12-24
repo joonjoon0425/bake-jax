@@ -1,42 +1,40 @@
 //! shape-stride odometer
 
+use crate::array::layout::Layout;
+
 use crate::array::utils::numel;
 
 #[derive(Debug, Clone)]
 pub struct Odometer<'a> {
-    shape: &'a[usize],
-    stride: &'a[usize],
+    layout: &'a Layout,
     total: usize,
 }
 
 impl<'a> Odometer<'a> {
-    pub fn new(shape: &'a[usize], stride: &'a[usize]) -> Self {
-        assert_eq!(shape.len(), stride.len(), "Odometer::new: shape and stride length mismatch");
-        let total = numel(&shape);
+    pub fn new(layout: &'a Layout) -> Self {
+        let total = numel(layout.shape());
         Self {
-            shape,
-            stride,
+            layout,
             total,
         }
     }
 
     #[allow(unused)]
     pub fn index(&self, coord: &[usize]) -> usize {
-        for (&c, &s) in coord.iter().zip(self.shape.iter()) {
+        for (&c, &s) in coord.iter().zip(self.layout.shape().iter()) {
             assert!(c < s, "Odometer::index: given coordinate must satisfy coordinate < shape for each element");
         }
-        let mut index = 0;
-        for (&c, &s) in coord.iter().zip(self.stride.iter()) {
+        let mut index = self.layout.offset();
+        for (&c, &s) in coord.iter().zip(self.layout.stride().iter()) {
             index += c * s
         }
         index
     }
 
     pub fn iter(&self) -> OdometerIterator<'a> {
-        let counter = vec![0; self.shape.len()];
+        let counter = vec![0; self.layout.shape().len()];
         OdometerIterator {
-            shape: self.shape,
-            stride: self.stride,
+            layout: self.layout,
             odometer: counter,
             count: 0,
             total: self.total,    
@@ -48,8 +46,7 @@ impl<'a> Odometer<'a> {
 
 #[derive(Debug, Clone)]
 pub struct OdometerIterator<'a> {
-    shape: &'a[usize],
-    stride: &'a[usize],
+    layout: &'a Layout,
     odometer: Vec<usize>,
     count: usize,
     total: usize
@@ -65,10 +62,10 @@ impl<'a> Iterator for OdometerIterator<'a> {
             // count up
             self.count += 1;
             // compute the index first
-            let mut idx = 0;
-            for (&c, &st) in self.odometer.iter().zip(self.stride.iter()) { idx += c * st }
+            let mut idx = self.layout.offset();
+            for (&c, &st) in self.odometer.iter().zip(self.layout.stride().iter()) { idx += c * st }
             // count up odometer
-            for (c, &sh) in self.odometer.iter_mut().zip(self.shape.iter()).rev() {
+            for (c, &sh) in self.odometer.iter_mut().zip(self.layout.shape().iter()).rev() {
                 if *c < sh - 1 {
                     *c += 1;
                     break;
@@ -88,14 +85,14 @@ impl<'a> Iterator for OdometerIterator<'a> {
 
 #[cfg(test)]
 mod tests {
-    use crate::array::odometer::Odometer;
-    use crate::array::utils::contiguous_stride;
+use crate::array::layout::Layout;
+use crate::array::odometer::Odometer;
 
     #[test]
     fn contiguous() {
         let shape = vec![3, 2, 4];
-        let stride = contiguous_stride(&shape);
-        let odo = Odometer::new(&shape, &stride);
+        let layout = Layout::new_contiguous(shape);
+        let odo = Odometer::new(&layout);
 
         for (i, idx) in odo.iter().enumerate() {
             assert_eq!(i, idx)
@@ -109,7 +106,8 @@ mod tests {
         // - stride [1, 2]
         let shape = vec![2, 3];
         let stride = vec![1, 2];
-        let odo = Odometer::new(&shape, &stride);
+        let layout = Layout::new(shape, stride, 0);
+        let odo = Odometer::new(&layout);
 
         let ans = [0, 2, 4, 1, 3, 5];
 
@@ -125,7 +123,8 @@ mod tests {
         // - stride [1, 0]
         let shape = vec![3, 2];
         let stride = vec![1, 0];
-        let odo = Odometer::new(&shape, &stride);
+        let layout = Layout::new(shape, stride, 0);
+        let odo = Odometer::new(&layout);
 
         let ans = [0, 0, 1, 1, 2, 2];
 
@@ -141,7 +140,8 @@ mod tests {
         // - stride [1, 0]
         let shape = vec![3, 2];
         let stride = vec![1, 0];
-        let odo = Odometer::new(&shape, &stride);
+        let layout = Layout::new(shape, stride, 0);
+        let odo = Odometer::new(&layout);
 
         let coord = [2, 1];
         let ans = 2;

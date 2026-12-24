@@ -1,4 +1,8 @@
-use crate::array::{Array, odometer::Odometer, storage::Storage, utils::{contiguous_stride, numel}};
+use crate::array::Array;
+use crate::array::layout::Layout;
+use crate::array::odometer::Odometer;
+use crate::array::storage::Storage;
+use crate::array::utils::{contiguous_stride, numel};
 
 pub(crate) fn assert_reduction(shape: &[usize], axes: &[usize]) -> Vec<bool> {
     let rank = shape.len();
@@ -60,8 +64,9 @@ macro_rules! reduce_op {
                 
                 let reduced_shape = reduced_shape(&reduced_shape_axes_unremoved, &reduced);
 
-                let odo = Odometer::new(self.shape(), self.stride());
-                let reduction_odo = Odometer::new(self.shape(), &reduction_stride);
+                let odo = Odometer::new(self.layout());
+                let reduction_layout = Layout::new(self.shape().to_vec(), reduction_stride, 0);
+                let reduction_odo = Odometer::new(&reduction_layout);
 
                 match &self.storage {
                     Storage::Bool(a) => { reduce_op!(@arm $op, "bool", a, odo, reduction_odo, reduced_shape, $fb) },

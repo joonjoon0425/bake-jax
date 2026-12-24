@@ -10,7 +10,7 @@ impl Array {
             self.clone()
         }
         else {
-            let odometer = Odometer::new(&self.shape, &self.stride);
+            let odometer = Odometer::new(self.layout());
             // CPU
             match &self.storage {
                 Storage::Bool(b) => {

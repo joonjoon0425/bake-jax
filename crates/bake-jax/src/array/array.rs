@@ -1,5 +1,6 @@
 use crate::tensor::aval::ShapedArray;
 use crate::tensor::dtype::DType;
+use super::layout::Layout;
 use super::storage::Storage;
 use super::scalar::{Scalar, ScalarValue};
 use super::utils::*;
@@ -9,8 +10,7 @@ use super::utils::*;
 #[derive(Debug, Clone)]
 pub struct Array {
     pub(crate) storage: Storage,
-    pub(crate) shape: Vec<usize>,
-    pub(crate) stride: Vec<usize>,
+    pub(crate) layout: Layout,
 }
 
 /// construction
@@ -18,21 +18,27 @@ impl Array {
     /// create `Array` from vector
     pub fn from_vec<S: Scalar>(data: Vec<S>, shape: Vec<usize>) -> Self {
         assert_eq!(data.len(), numel(&shape), "data length and shape mismatch");
-        let stride = contiguous_stride(&shape);
+        let layout = Layout::new_contiguous(shape);
         let storage = S::as_storage(data);
         Self {
-            shape,
             storage,
-            stride,
+            layout,
         }
     }
 
-    pub(crate) fn from_storage(storage: Storage, shape: Vec<usize>, stride: Vec<usize>) -> Self {
+    pub(crate) fn from_storage(storage: Storage, shape: Vec<usize>, stride: Vec<usize>, offset: usize) -> Self {
         assert_eq!(shape.len(), stride.len(), "Array::from_storage: shape and stride length mismatch");
+        assert!(
+            numel(&shape) == 0
+            ||
+            offset + stride.iter().zip(shape.iter()).map(|(&st, &sh)| (sh - 1) * st).sum::<usize>() < storage.len(),
+            "Array::from_storage: offset out of range"
+        );
+
+        let layout = Layout::new(shape, stride, offset);
         Self {
-            shape,
             storage,
-            stride,
+            layout,
         }
     }
 
@@ -91,15 +97,19 @@ impl Array {
 
     /// check if tensor is contiguous
     pub fn is_contiguous(&self) -> bool {
-        let contig_stride = contiguous_stride(self.shape());
-        contig_stride == self.stride
+        if self.offset() != 0 {
+            false
+        } else {
+            let contig_stride = contiguous_stride(self.shape());
+            contig_stride == self.stride()
+        }
     }
 }
 
 impl Array {
     /// return the shape array
     pub fn shape(&self) -> &[usize] {
-        &self.shape
+        self.layout.shape()
     }
     /// return the dtype of array
     pub fn dtype(&self) -> DType {
@@ -114,12 +124,20 @@ impl Array {
         &self.storage
     }
 
-    pub(crate) fn stride(&self) -> &[usize] {
-        &self.stride
+    pub fn stride(&self) -> &[usize] {
+        self.layout.stride()
+    }
+
+    pub fn offset(&self) -> usize {
+        self.layout.offset()
+    }
+
+    pub fn layout(&self) -> &Layout {
+        &self.layout
     }
 
     pub(crate) fn aval(&self) -> ShapedArray {
-        ShapedArray { shape: self.shape.clone(), dtype: self.dtype() }
+        ShapedArray { shape: self.shape().to_vec(), dtype: self.dtype() }
     }
 }
 

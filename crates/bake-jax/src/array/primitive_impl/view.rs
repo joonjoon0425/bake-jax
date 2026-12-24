@@ -29,7 +29,7 @@ impl Array {
             }
         }
         let storage = self.storage().clone();
-        Array::from_storage(storage, shape, result_stride)
+        Array::from_storage(storage, shape, result_stride, self.offset())
     }
 }
 
