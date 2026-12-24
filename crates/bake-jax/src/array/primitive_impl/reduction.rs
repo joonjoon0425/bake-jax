@@ -1,8 +1,8 @@
-use crate::array::Array;
+use crate::array::{Array, Scalar};
 use crate::array::layout::Layout;
 use crate::array::odometer::Odometer;
 use crate::array::storage::Storage;
-use crate::array::utils::{contiguous_stride, numel};
+use crate::array::utils::numel;
 
 pub(crate) fn assert_reduction(shape: &[usize], axes: &[usize]) -> Vec<bool> {
     let rank = shape.len();
@@ -18,41 +18,22 @@ pub(crate) fn assert_reduction(shape: &[usize], axes: &[usize]) -> Vec<bool> {
     seen
 }
 
-pub(crate) fn reduced_shape_axes_unremoved_and_stride(shape: &[usize], axes: &[usize]) -> (Vec<usize>, Vec<usize>) {
-    let mut reduced_shape_axes_unremoved = shape.to_vec();
-    for &dim in axes.iter() {
-        reduced_shape_axes_unremoved[dim] = 1;
-    }
-    let mut reduction_stride = contiguous_stride(&reduced_shape_axes_unremoved);
-    for &dim in axes.iter() {
-        reduction_stride[dim] = 0;
-    }
-    (reduced_shape_axes_unremoved, reduction_stride)
-}
-
-pub(crate) fn reduced_shape(reduced_shape_axes_unremoved: &[usize], reduced: &[bool]) -> Vec<usize> {
-    reduced_shape_axes_unremoved.iter().enumerate()
-            .filter(|(i, _)| !reduced[*i])
-            .map(|(_, d)| *d)
-            .collect()
-}
-
-pub(crate) fn reduce_odometer<T: Copy>(src: &[T], src_odo: Odometer, reduction_odo: Odometer, dst_len: usize, init: T, reduce_f: impl Fn(T, T) -> T) -> Vec<T> {
+pub(crate) fn reduce_odometer<T: Scalar>(src: &[T], src_odo: Odometer, reduction_odo: Odometer, dst_len: usize, init: T, reduce_f: impl Fn(T, T) -> T) -> Storage {
     let mut dst = vec![init; dst_len];
     for (src_idx, dst_idx) in src_odo.iter().zip(reduction_odo.iter()) {
         dst[dst_idx] = reduce_f(dst[dst_idx], src[src_idx]);
     }
-    dst
+    T::as_storage(dst)
 }
 
 macro_rules! reduce_op {
     (@arm $op:ident, $dtype:literal, $operand:ident, $odo:ident, $reduction_odo:ident, $reduced_shape:ident, [unsupported]) => {
         { let _ = $operand; panic!("{} is not supported for {}", stringify!($op), stringify!($dtype)) }        
     };
-    (@arm $op:ident, $dtype:literal, $operand:ident, $odo:ident, $reduction_odo:ident, $reduced_shape:ident, [$f:expr, $init: expr]) => {
+    (@arm $op:ident, $dtype:literal, $operand:ident, $odo:ident, $reduction_odo:ident, $reduction_layout:ident, [$f:expr, $init: expr]) => {
         {
-            let data = reduce_odometer($operand, $odo, $reduction_odo, numel(&$reduced_shape), $init, $f);
-            Array::from_vec(data, $reduced_shape)
+            let data = reduce_odometer($operand, $odo, $reduction_odo, numel(&$reduction_layout.shape()), $init, $f);
+            Array::from_storage(data, $reduction_layout)
         }
     };
     ($op:ident, bool: $fb:tt, i64: $fi:tt, f64: $ff:tt, $doc:literal) => {
@@ -60,18 +41,18 @@ macro_rules! reduce_op {
             #[doc = $doc]
             pub fn $op(self, axes: Vec<usize>) -> Array {
                 let reduced = assert_reduction(self.shape(), &axes);
-                let (reduced_shape_axes_unremoved, reduction_stride) = reduced_shape_axes_unremoved_and_stride(self.shape(), &axes);
-                
-                let reduced_shape = reduced_shape(&reduced_shape_axes_unremoved, &reduced);
+                let kept_dims: Vec<_> = (0..reduced.len()).filter(|&d| !reduced[d]).collect();
+                let reduced_shape = kept_dims.iter().map(|&d| self.shape()[d]).collect();
 
+                let reduced_layout = Layout::new_contiguous(reduced_shape);
                 let odo = Odometer::new(self.layout());
-                let reduction_layout = Layout::new(self.shape().to_vec(), reduction_stride, 0);
+                let reduction_layout = reduced_layout.broadcast_in_dim(self.shape().to_vec(), kept_dims);
                 let reduction_odo = Odometer::new(&reduction_layout);
 
                 match &self.storage {
-                    Storage::Bool(a) => { reduce_op!(@arm $op, "bool", a, odo, reduction_odo, reduced_shape, $fb) },
-                    Storage::I64(a) => { reduce_op!(@arm $op, "i64", a, odo, reduction_odo, reduced_shape, $fi) },
-                    Storage::F64(a) => { reduce_op!(@arm $op, "f64", a, odo, reduction_odo, reduced_shape, $ff) }
+                    Storage::Bool(a) => { reduce_op!(@arm $op, "bool", a, odo, reduction_odo, reduced_layout, $fb) },
+                    Storage::I64(a) => { reduce_op!(@arm $op, "i64", a, odo, reduction_odo, reduced_layout, $fi) },
+                    Storage::F64(a) => { reduce_op!(@arm $op, "f64", a, odo, reduction_odo, reduced_layout, $ff) }
                 }
             }
         }

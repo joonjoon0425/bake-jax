@@ -26,16 +26,14 @@ impl Array {
         }
     }
 
-    pub(crate) fn from_storage(storage: Storage, shape: Vec<usize>, stride: Vec<usize>, offset: usize) -> Self {
-        assert_eq!(shape.len(), stride.len(), "Array::from_storage: shape and stride length mismatch");
+    pub(crate) fn from_storage(storage: Storage, layout: Layout) -> Self {
+        assert_eq!(layout.shape().len(), layout.stride().len(), "Array::from_storage: shape and stride length mismatch");
         assert!(
-            numel(&shape) == 0
+            numel(layout.shape()) == 0
             ||
-            offset + stride.iter().zip(shape.iter()).map(|(&st, &sh)| (sh - 1) * st).sum::<usize>() < storage.len(),
+            layout.offset() + layout.stride().iter().zip(layout.shape().iter()).map(|(&st, &sh)| (sh - 1) * st).sum::<usize>() < storage.len(),
             "Array::from_storage: offset out of range"
         );
-
-        let layout = Layout::new(shape, stride, offset);
         Self {
             storage,
             layout,
@@ -97,12 +95,7 @@ impl Array {
 
     /// check if tensor is contiguous
     pub fn is_contiguous(&self) -> bool {
-        if self.offset() != 0 {
-            false
-        } else {
-            let contig_stride = contiguous_stride(self.shape());
-            contig_stride == self.stride()
-        }
+        self.layout().is_contiguous()
     }
 }
 

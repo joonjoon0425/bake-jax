@@ -16,7 +16,10 @@ impl Layout {
         Self { shape, stride, offset }
     }
     
-    pub fn new(shape: Vec<usize>, stride: Vec<usize>, offset: usize) -> Self { Self { shape, stride, offset } }
+    pub fn new(shape: Vec<usize>, stride: Vec<usize>, offset: usize) -> Self {
+        assert_eq!(shape.len(), stride.len(), "Layout::new: shape and stride length mismatch");
+        Self { shape, stride, offset }
+    }
     pub fn shape(&self) -> &[usize] { &self.shape }
     pub fn stride(&self) -> &[usize] { &self.stride }
     pub fn offset(&self) -> usize { self.offset }
