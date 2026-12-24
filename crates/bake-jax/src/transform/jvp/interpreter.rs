@@ -5,7 +5,7 @@ use crate::tensor::Tensor;
 use crate::tensor::tracer::Tracer;
 use crate::transform::context::InterpreterGuard;
 use crate::transform::interpreter::Interpreter;
-use crate::transform::jvp::derivative::{add_jvp, broadcast_in_dim_jvp, mul_jvp, neg_jvp, sub_jvp};
+use crate::transform::jvp::derivative::{add_jvp, broadcast_in_dim_jvp, mul_jvp, neg_jvp, reduce_sum_jvp, sub_jvp};
 use crate::transform::tracer_payload::{Dual, TracerPayload};
 
 #[derive(Debug)]
@@ -49,6 +49,9 @@ pub(crate) fn process(op: Primitive<Tensor>, interpreter: Rc<JvpInterpreter>) ->
         },
         Primitive::BroadcastInDim { operand, shape, broadcast_dimensions } => {
             broadcast_in_dim_jvp(operand, shape, broadcast_dimensions)
+        },
+        Primitive::ReduceSum { operand, axes } => {
+            reduce_sum_jvp(operand, axes)
         }
     };
     let aval = dual.primal.aval();

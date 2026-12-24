@@ -11,6 +11,7 @@ pub(crate) fn process(op: Primitive<Tensor>) -> Tensor {
         Primitive::Sub(a, b) => Tensor::Concrete(Rc::new(Rc::unwrap_or_clone(a).sub(Rc::unwrap_or_clone(b)))),
         Primitive::Mul(a, b) => Tensor::Concrete(Rc::new(Rc::unwrap_or_clone(a).mul(Rc::unwrap_or_clone(b)))),
         Primitive::Neg(a) => Tensor::Concrete(Rc::new(Rc::unwrap_or_clone(a).neg())),
-        Primitive::BroadcastInDim { operand, shape, broadcast_dimensions } => Tensor::Concrete(Rc::new(Rc::unwrap_or_clone(operand).broadcast_in_dim(shape, broadcast_dimensions)))
+        Primitive::BroadcastInDim { operand, shape, broadcast_dimensions } => Tensor::Concrete(Rc::new(Rc::unwrap_or_clone(operand).broadcast_in_dim(shape, broadcast_dimensions))),
+        Primitive::ReduceSum { operand, axes } => Tensor::Concrete(Rc::new(Rc::unwrap_or_clone(operand).reduce_sum(axes))),
     }
 }

@@ -20,6 +20,13 @@ pub enum Primitive<T> {
         shape: Vec<usize>,
         /// dimension specifications
         broadcast_dimensions: Vec<usize>
+    },
+    /// reduction with summation
+    ReduceSum {
+        /// tensor to reduce
+        operand: T,
+        /// axes to reduce along
+        axes: Vec<usize>,
     }
 }
 
@@ -32,6 +39,9 @@ pub(crate) fn map_primitive_to<X, Y>(op: &Primitive<X>, f: impl Fn(&X) -> Y) -> 
         Primitive::Neg(a) => Primitive::Neg(f(a)),
         Primitive::BroadcastInDim { operand, shape, broadcast_dimensions } => {
             Primitive::BroadcastInDim { operand: f(operand), shape: shape.clone(), broadcast_dimensions: broadcast_dimensions.clone() }
+        },
+        Primitive::ReduceSum { operand, axes } => {
+            Primitive::ReduceSum { operand: f(operand), axes: axes.clone() }
         }
     }
 }
@@ -45,6 +55,9 @@ pub(crate) fn map_primitive_into<X, Y>(op: Primitive<X>, f: impl Fn(X) -> Y) -> 
         Primitive::Neg(a) => Primitive::Neg(f(a)),
         Primitive::BroadcastInDim { operand, shape, broadcast_dimensions } => {
             Primitive::BroadcastInDim { operand: f(operand), shape, broadcast_dimensions }
+        },
+        Primitive::ReduceSum { operand, axes } => {
+            Primitive::ReduceSum { operand: f(operand), axes }
         }
     }
 }

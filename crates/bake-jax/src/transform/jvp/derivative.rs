@@ -1,5 +1,5 @@
 use crate::transform::tracer_payload::Dual;
-use crate::tensor::ops::TensorViewOps;
+use crate::tensor::{TensorReductionOps, TensorViewOps};
 
 pub(crate) fn add_jvp(lhs: Dual, rhs: Dual) -> Dual {
     let primal = lhs.primal + rhs.primal;
@@ -43,5 +43,11 @@ pub(crate) fn neg_jvp(opr: Dual) -> Dual {
 pub(crate) fn broadcast_in_dim_jvp(operand: Dual, shape: Vec<usize>, broadcast_dimensions: Vec<usize>) -> Dual {
     let primal = operand.primal.broadcast_in_dim(shape.clone(), broadcast_dimensions.clone());
     let tangent = operand.tangent.map(|t| t.broadcast_in_dim(shape.clone(), broadcast_dimensions.clone()));
+    Dual { primal, tangent }
+}
+
+pub(crate) fn reduce_sum_jvp(operand: Dual, axes: Vec<usize>) -> Dual {
+    let primal = operand.primal.reduce_sum(axes.clone());
+    let tangent = operand.tangent.map(|t| t.reduce_sum(axes));
     Dual { primal, tangent }
 }

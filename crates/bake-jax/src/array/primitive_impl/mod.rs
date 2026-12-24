@@ -1,2 +1,3 @@
 mod arithmetic;
-mod broadcast_in_dim;
+mod reduction;
+mod view;

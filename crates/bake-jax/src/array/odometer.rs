@@ -20,6 +20,18 @@ impl<'a> Odometer<'a> {
         }
     }
 
+    #[allow(unused)]
+    pub fn index(&self, coord: &[usize]) -> usize {
+        for (&c, &s) in coord.iter().zip(self.shape.iter()) {
+            assert!(c < s, "Odometer::index: given coordinate must satisfy coordinate < shape for each element");
+        }
+        let mut index = 0;
+        for (&c, &s) in coord.iter().zip(self.stride.iter()) {
+            index += c * s
+        }
+        index
+    }
+
     pub fn iter(&self) -> OdometerIterator<'a> {
         let counter = vec![0; self.shape.len()];
         OdometerIterator {
@@ -120,5 +132,20 @@ mod tests {
         for (&ans, idx) in ans.iter().zip(odo.iter()) {
             assert_eq!(ans, idx);
         }
+    }
+
+    #[test]
+    fn index() {
+        // contiguous [3, 1] was broadcasted to [3, 2]
+        // - shape [3, 2]
+        // - stride [1, 0]
+        let shape = vec![3, 2];
+        let stride = vec![1, 0];
+        let odo = Odometer::new(&shape, &stride);
+
+        let coord = [2, 1];
+        let ans = 2;
+
+        assert_eq!(ans, odo.index(&coord))
     }
 }

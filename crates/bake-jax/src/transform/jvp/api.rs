@@ -64,7 +64,7 @@ mod claude_tests {
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use crate::tensor::Tensor;
+use crate::tensor::{Tensor, TensorReductionOps, TensorViewOps};
 use crate::array::storage::Storage;
 use crate::transform::interpreter::Interpreter;
 use crate::transform::context::current_interpreter;
@@ -336,5 +336,170 @@ use crate::transform::jvp;
         // d/dx [ x * d/dy (x - y) ] = d/dx (-x) = -1
         assert_tensor(&d(|x: Tensor| &x * d(|y: Tensor| &x - &y, s(1.0)), s(2.0)), &s(-1.0));
     }
- 
+
+    // ---- reduce_sum ----
+    // `mod claude_tests` 위쪽에 추가: use crate::tensor::ops::{TensorReductionOps, TensorViewOps};
+
+    /// Tensor에서 호출: 소유권을 넘기거나 빌리거나 결과가 같음
+    #[test]
+    fn reduce_sum_eager() {
+        let x = Tensor::from_vec(vec![1.0, 2.0, 3.0, 4.0], vec![2, 2]);
+        assert_tensor(&(&x).reduce_sum(vec![0]), &Tensor::from_vec(vec![4.0, 6.0], vec![2]));
+        assert_tensor(&x.reduce_sum(vec![0, 1]), &s(10.0));
+    }
+
+    /// 선형 연산: tangent도 똑같이 더함
+    #[test]
+    fn reduce_sum_jvp() {
+        let x = Tensor::from_vec(vec![1.0, 2.0, 3.0, 4.0], vec![2, 2]);
+        let v = Tensor::from_vec(vec![1.0, 10.0, 100.0, 1000.0], vec![2, 2]);
+        let (y, dy) = jvp(|x| x.reduce_sum(vec![1]), x, Some(v));
+        assert_tensor(&y, &Tensor::from_vec(vec![3.0, 7.0], vec![2]));
+        assert_tensor(&dy, &Tensor::from_vec(vec![11.0, 1100.0], vec![2]));
+    }
+
+    /// d sum(x * x) = sum(2 * x * v)
+    #[test]
+    fn reduce_sum_of_square_jvp() {
+        let x = Tensor::from_vec(vec![1.0, 2.0, 3.0], vec![3]);
+        let v = Tensor::from_vec(vec![1.0, 0.0, -1.0], vec![3]);
+        let (y, dy) = jvp(|x| (&x * &x).reduce_sum(vec![0]), x, Some(v));
+        assert_tensor(&y, &s(14.0));
+        assert_tensor(&dy, &s(-4.0));
+    }
+
+    /// 늘렸다가 줄이면 늘린 횟수만큼 곱해짐
+    #[test]
+    fn reduce_sum_of_broadcast_jvp() {
+        let (y, dy) = jvp(|x| x.broadcast_in_dim(vec![5], vec![]).reduce_sum(vec![0]), s(3.0), Some(s(2.0)));
+        assert_tensor(&y, &s(15.0));
+        assert_tensor(&dy, &s(10.0));
+    }
+
+    /// 상수를 더한 결과의 tangent는 0
+    #[test]
+    fn reduce_sum_of_constant_jvp() {
+        let c = Tensor::from_vec(vec![1.0, 2.0], vec![2]);
+        let (y, dy) = jvp(|_| (&c).reduce_sum(vec![0]), s(3.0), Some(s(1.0)));
+        assert_tensor(&y, &s(3.0));
+        assert_tensor(&dy, &s(0.0));
+    }
+
+    /// 2차 미분: f(x) = sum(x^3), 방향 v = 1 -> f'' = sum(6 * x)
+    #[test]
+    fn reduce_sum_second_order_jvp() {
+        let ones = || Tensor::from_vec(vec![1.0, 1.0], vec![2]);
+        let (dy, ddy) = jvp(
+            |x| jvp(|x| (&(&x * &x) * &x).reduce_sum(vec![0]), x, Some(ones())).1,
+            Tensor::from_vec(vec![1.0, 2.0], vec![2]),
+            Some(ones())
+        );
+        assert_tensor(&dy, &s(15.0));
+        assert_tensor(&ddy, &s(18.0));
+    }
+
+    // ---- broadcast_in_dim ----
+
+    fn t(data: Vec<f64>, shape: Vec<usize>) -> Tensor { Tensor::from_vec(data, shape) }
+
+    /// compare broadcasted views: `values` reads the raw storage, so make it contiguous first
+    fn assert_dense(output: &Tensor, ans: &Tensor) {
+        match output {
+            Tensor::Concrete(a) => assert_tensor(&Tensor::Concrete(std::rc::Rc::new(a.contiguous())), ans),
+            Tensor::Traced(_) => panic!("expected concrete tensor, got tracer"),
+        }
+    }
+
+    /// Tensor에서 호출: 소유권을 넘기거나 빌리거나 결과가 같음
+    #[test]
+    fn broadcast_eager() {
+        let x = t(vec![1.0, 2.0], vec![2]);
+        let ans = t(vec![1.0, 2.0, 1.0, 2.0], vec![2, 2]);
+        assert_dense(&(&x).broadcast_in_dim(vec![2, 2], vec![1]), &ans);
+        // 빌린 뒤에도 원본은 그대로
+        assert_tensor(&x, &t(vec![1.0, 2.0], vec![2]));
+        assert_dense(&x.broadcast_in_dim(vec![2, 2], vec![1]), &ans);
+    }
+
+    /// tangent도 primal과 똑같이 broadcast (합산이 아님)
+    #[test]
+    fn broadcast_tangent_is_broadcasted() {
+        // (x, tangent, shape, dims, primal, tangent)
+        let cases = vec![
+            // 스칼라 -> [3]
+            (s(5.0), s(2.0), vec![3], vec![], vec![5.0, 5.0, 5.0], vec![2.0, 2.0, 2.0]),
+            // [2] -> [2, 2]
+            (t(vec![1.0, 2.0], vec![2]), t(vec![10.0, 20.0], vec![2]), vec![2, 2], vec![0], vec![1.0, 1.0, 2.0, 2.0], vec![10.0, 10.0, 20.0, 20.0]),
+            // transpose
+            (t(vec![1.0, 2.0, 3.0, 4.0], vec![2, 2]), t(vec![5.0, 6.0, 7.0, 8.0], vec![2, 2]), vec![2, 2], vec![1, 0], vec![1.0, 3.0, 2.0, 4.0], vec![5.0, 7.0, 6.0, 8.0]),
+        ];
+        for (x, x_t, shape, dims, primal_ans, tangent_ans) in cases {
+            let (primal, tangent) = jvp(|x: Tensor| x.broadcast_in_dim(shape.clone(), dims.clone()), x, Some(x_t));
+            assert_dense(&primal, &t(primal_ans, shape.clone()));
+            assert_dense(&tangent, &t(tangent_ans, shape.clone()));
+        }
+    }
+
+    /// tracer의 shape은 broadcast된 shape
+    #[test]
+    fn broadcast_tracer_shape() {
+        let _ = jvp(|x: Tensor| {
+            let y = x.broadcast_in_dim(vec![2, 3], vec![]);
+            assert_eq!(y.shape(), &[2, 3]);
+            y
+        }, s(1.0), Some(s(1.0)));
+    }
+
+    /// d/dx (broadcast(x) * w) = w
+    #[test]
+    fn broadcast_then_mul() {
+        let w = t(vec![2.0, 3.0, 4.0], vec![3]);
+        let (primal, tangent) = jvp(|x: Tensor| x.broadcast_in_dim(vec![3], vec![]) * &w, s(5.0), Some(s(1.0)));
+        assert_dense(&primal, &t(vec![10.0, 15.0, 20.0], vec![3]));
+        assert_dense(&tangent, &w);
+    }
+
+    /// broadcast와 원소별 연산은 순서를 바꿔도 같음: broadcast(x^2) == broadcast(x)^2
+    #[test]
+    fn broadcast_commutes_with_elementwise() {
+        let b = |x: &Tensor| x.broadcast_in_dim(vec![2, 2], vec![1]);
+        let (x, x_t) = (t(vec![3.0, -1.0], vec![2]), t(vec![1.0, 2.0], vec![2]));
+        let (p1, t1) = jvp(|x: Tensor| b(&(&x * &x)), x.clone(), Some(x_t.clone()));
+        let (p2, t2) = jvp(|x: Tensor| b(&x) * b(&x), x, Some(x_t));
+        for (primal, tangent) in [(p1, t1), (p2, t2)] {
+            assert_dense(&primal, &t(vec![9.0, 1.0, 9.0, 1.0], vec![2, 2]));
+            assert_dense(&tangent, &t(vec![6.0, -4.0, 6.0, -4.0], vec![2, 2]));
+        }
+    }
+
+    /// 상수의 broadcast: tangent None이 그대로 None -> 0, shape은 broadcast된 shape
+    #[test]
+    fn broadcast_of_constant() {
+        let (primal, tangent) = jvp(|_x: Tensor| s(4.0).broadcast_in_dim(vec![3], vec![]), s(1.0), Some(s(1.0)));
+        assert_dense(&primal, &t(vec![4.0, 4.0, 4.0], vec![3]));
+        assert_dense(&tangent, &t(vec![0.0, 0.0, 0.0], vec![3]));
+        // jvp 입력의 tangent가 None인 경우
+        let (_, tangent) = jvp(|x: Tensor| x.broadcast_in_dim(vec![3], vec![]), s(1.0), None);
+        assert_dense(&tangent, &t(vec![0.0, 0.0, 0.0], vec![3]));
+    }
+
+    /// 고차 미분: f(x) = broadcast(x)^3, f' = 3x^2, f'' = 6x, f''' = 6
+    #[test]
+    fn broadcast_higher_order() {
+        let f = |x: Tensor| { let y = x.broadcast_in_dim(vec![2], vec![]); &y * &y * &y };
+        for (n, ans) in [(0, 8.0), (1, 12.0), (2, 12.0), (3, 6.0)] {
+            assert_dense(&nd(n, f, s(2.0)), &t(vec![ans, ans], vec![2]));
+        }
+    }
+
+    /// 중첩: 안쪽에서 바깥 tracer를 broadcast
+    /// d/dx [ d/dy (broadcast(x) * y) ] = d/dx broadcast(x) = 1
+    /// d/dx [ x * d/dy broadcast(x) ] = 0
+    #[test]
+    fn broadcast_nested_closure() {
+        let b = |x: &Tensor| x.broadcast_in_dim(vec![2], vec![]);
+        let y = t(vec![5.0, 7.0], vec![2]);
+        assert_dense(&d(|x: Tensor| d(|y: Tensor| b(&x) * &y, y.clone()), s(3.0)), &t(vec![1.0, 1.0], vec![2]));
+        assert_dense(&d(|x: Tensor| b(&x) * d(|_y: Tensor| b(&x), s(1.0)), s(3.0)), &t(vec![0.0, 0.0], vec![2]));
+    }
 }
