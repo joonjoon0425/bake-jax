@@ -53,7 +53,7 @@ macro_rules! bin_op {
                     (Storage::F64(a), Storage::F64(b)) => {
                         bin_op!(@arm $op, "f64", shape, a, b, a_odo, b_odo, $ff)
                     },
-                    _ => { unreachable!() }
+                    _ => { panic!("the arithmetic with given dtype is not implemented, or dtype is mixed (the promotion is not implemented yet)") }
                 }
                 
             }
