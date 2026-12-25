@@ -65,6 +65,24 @@ impl<T: Tree> Tree for Vec<T> {
     }
 }
 
+impl<T: Tree> Tree for Option<T> {
+    type Structure = Option<T::Structure>;
+
+    fn flatten(self, leaves: &mut Vec<Tensor>) -> Self::Structure {
+        match self {
+            Some(tree) => Some(tree.flatten(leaves)),
+            None => None,
+        }
+    }
+
+    fn unflatten(structure: &Self::Structure, flattened: &mut impl Iterator<Item = Tensor>) -> Self {
+        match structure {
+            Some(structure) => Some(<T as Tree>::unflatten(structure, flattened)),
+            None => None,
+        }
+    }
+}
+
 macro_rules! impl_tree_tuple {
     ($($T:ident),+) => {
         impl<$($T: Tree,)+> Tree for ($($T,)+) {

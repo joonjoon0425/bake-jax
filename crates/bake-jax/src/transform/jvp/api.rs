@@ -7,9 +7,17 @@ use crate::transform::interpreter::Interpreter;
 use crate::transform::tracer_payload::{Dual, TracerPayload};
 use crate::transform::context::current_interpreter;
 use crate::transform::jvp::JvpInterpreter;
+use crate::tree::Tree;
+use crate::tree::{tree_flatten, tree_unflatten};
 
 /// jacobian-vector product transformation
-pub fn jvp<F: Fn(Tensor) -> Tensor>(f: F, primal: Tensor, tangent: Option<Tensor>) -> (Tensor, Tensor) {
+/// # Arguments
+/// - f: function to differentiate
+/// - primal: x of df(x) v
+/// - tangent: v of df(x) v
+/// # Returns
+/// - tuple of f(primal) and df(primal) * tangent
+pub fn jvp<Input: Tree, Output: Tree, F: Fn(Input) -> Output>(f: F, primal: Input, tangent: Input) -> (Output, Output) {
     // get the current interpreter
     let current = current_interpreter();
     let jvp_interpreter = Rc::new(JvpInterpreter { prev: current });
@@ -17,41 +25,72 @@ pub fn jvp<F: Fn(Tensor) -> Tensor>(f: F, primal: Tensor, tangent: Option<Tensor
     
     // now the current interpreter is jvp interpreter
     let _guard = InterpreterGuard::new(interpreter);
-    let aval = primal.aval();
-    
-    // wrap the primal and tangent as Jvp payload tracer
-    let tracer = Tensor::Traced(
-        Rc::new(
-            Tracer::new(
-                TracerPayload::Jvp { interpreter: jvp_interpreter.clone(), dual: Dual { primal, tangent } },
-                aval
+
+    // flatten input tree
+    let (flattened_primal, primal_structure) = tree_flatten(primal);
+    let (flattened_tangent, tangent_structure) = tree_flatten(tangent);
+    assert_eq!(primal_structure, tangent_structure, "primal structure and tangent structure does not matches");
+    // prepare flattened jvp tracer
+    let mut flattened_tracer = Vec::with_capacity(flattened_primal.len());
+
+    for (primal, tangent) in flattened_primal.into_iter().zip(flattened_tangent.into_iter()) {
+        let aval = primal.aval();
+        // wrap the primal and tangent as Jvp payload tracer
+        let tracer = Tensor::Traced(
+            Rc::new(
+                Tracer::new(
+                    TracerPayload::Jvp { interpreter: jvp_interpreter.clone(), dual: Dual { primal, tangent: Some(tangent) } },
+                    aval
+                )
             )
-        )
-    );
+        );
+        flattened_tracer.push(tracer);
+    }
+
+    let tracer = tree_unflatten(&primal_structure, flattened_tracer);
 
     // push the tracer
     let output = f(tracer);
-    let (primal, tangent) = match &output {
-        Tensor::Traced(t) => {
-            match t.payload() {
-                // the output is traced with jvp...
-                TracerPayload::Jvp { interpreter: other, dual } => {
-                    if Rc::ptr_eq(&jvp_interpreter, other) {
-                        // the output tracer is our jvp tracer
-                        (dual.primal.clone(), dual.tangent.clone())
-                    } else {
-                        // the output tracer is from outer jvp tracer, which is constant
-                        // for example, in d/dx (x * d/dy x)
-                        // - d/dy x: x is a jvp tracer, but with different interpreter of d/dy 
-                        (output, None)
-                    }
-                },
+    let (flattened_output, output_structure) = tree_flatten(output);
+
+    // prepare output, flattened tree storage
+    let mut primal_output = Vec::with_capacity(flattened_output.len());
+    let mut tangent_output = Vec::with_capacity(flattened_output.len());
+
+    for output in flattened_output {
+        let (p, t) = match &output {
+            Tensor::Traced(t) => {
+                match &t.payload {
+                    // the output is traced with jvp...
+                    TracerPayload::Jvp { interpreter: other, dual } => {
+                        if Rc::ptr_eq(&jvp_interpreter, other) {
+                            // the output tracer is our jvp tracer
+                            (dual.primal.clone(), dual.tangent.clone().unwrap_or_else(|| { Tensor::zeros_like(&dual.primal) }))
+                        } else {
+                            // the output tracer is from outer jvp tracer, which is constant
+                            // for example, in d/dx (x * d/dy x)
+                            // - d/dy x: x is a jvp tracer, but with different interpreter of d/dy 
+                            let zeros = Tensor::zeros_like(&output);
+                            (output, zeros)
+                        }
+                    },
+                
+                }
+            },
+            // when the output is concrete (given tracer was not used in `f` and produces constant value)
+            _ => {
+                let zeros = Tensor::zeros_like(&output);
+                (output, zeros)
             }
-        },
-        // when the output is concrete (given tracer was not used in `f` and produces constant value)
-        _ => (output, None)
-    };
-    let tangent = match tangent { Some(t) => t, None => Tensor::zeros_like(&primal) };
+        };
+
+        primal_output.push(p);
+        tangent_output.push(t);
+    }
+    
+    let primal = tree_unflatten(&output_structure, primal_output);
+    let tangent = tree_unflatten(&output_structure, tangent_output);
+
     (primal, tangent)
 }
 
@@ -92,7 +131,7 @@ use crate::transform::jvp;
 
     /// derivative along all-ones tangent
     fn d(f: impl Fn(Tensor) -> Tensor, x: Tensor) -> Tensor {
-        let tangent = Some(Tensor::ones_like(&x));
+        let tangent = Tensor::ones_like(&x);
         jvp(f, x, tangent).1
     }
 
@@ -113,7 +152,7 @@ use crate::transform::jvp;
             (Tensor::from_vec(vec![1., 2., 3., 4.], vec![2, 2]), Tensor::from_vec(vec![3., 12., 33., 72.], vec![2, 2])),
         ];
         for (x, ans) in x_ans {
-            let (primal, _) = jvp(poly, x.clone(), Some(Tensor::ones_like(&x)));
+            let (primal, _) = jvp(poly, x.clone(), Tensor::ones_like(&x));
             assert_tensor(&primal, &ans);
         }
     }
@@ -152,14 +191,14 @@ use crate::transform::jvp;
     /// tangent scales linearly: jvp(f, x, c * t) = c * jvp(f, x, t)
     #[test]
     fn tangent_is_linear() {
-        let (_, t1) = jvp(poly, s(2.0), Some(s(1.0)));
-        let (_, t3) = jvp(poly, s(2.0), Some(s(3.0)));
+        let (_, t1) = jvp(poly, s(2.0), s(1.0));
+        let (_, t3) = jvp(poly, s(2.0), s(3.0));
         assert_eq!(values(&t3)[0], 3.0 * values(&t1)[0]);
     }
 
     #[test]
     fn no_tangent_gives_zeros() {
-        let (primal, tangent) = jvp(poly, s(2.0), None);
+        let (primal, tangent) = jvp(poly, s(2.0), s(0.0));
         assert_tensor(&primal, &s(12.0));
         assert_tensor(&tangent, &s(0.0));
     }
@@ -192,7 +231,7 @@ use crate::transform::jvp;
     #[test]
     fn inner_returns_outer_tracer_primal_is_kept() {
         let out = d(|x: Tensor| {
-            let (p, _) = jvp(|_y: Tensor| x.clone(), s(5.0), Some(s(1.0)));
+            let (p, _) = jvp(|_y: Tensor| x.clone(), s(5.0), s(1.0));
             &p * &x
         }, s(3.0));
         assert_tensor(&out, &s(6.0));
@@ -201,7 +240,7 @@ use crate::transform::jvp;
     /// output x concrete: d/dx 7 = 0, and the primal is the constant itself
     #[test]
     fn constant_function() {
-        let (primal, tangent) = jvp(|_x: Tensor| s(7.0), s(1.0), Some(s(1.0)));
+        let (primal, tangent) = jvp(|_x: Tensor| s(7.0), s(1.0), s(1.0));
         assert_tensor(&primal, &s(7.0));
         assert_tensor(&tangent, &s(0.0));
     }
@@ -209,7 +248,7 @@ use crate::transform::jvp;
     /// the input is used but the output does not depend on it
     #[test]
     fn output_independent_of_input() {
-        let (primal, tangent) = jvp(|x: Tensor| { let _unused = &x * &x; s(4.0) }, s(2.0), Some(s(1.0)));
+        let (primal, tangent) = jvp(|x: Tensor| { let _unused = &x * &x; s(4.0) }, s(2.0), s(1.0));
         assert_tensor(&primal, &s(4.0));
         assert_tensor(&tangent, &s(0.0));
     }
@@ -220,7 +259,7 @@ use crate::transform::jvp;
 
     #[test]
     fn global_interpreter_restored_after_jvp() {
-        let _ = jvp(poly, s(2.0), Some(s(1.0)));
+        let _ = jvp(poly, s(2.0), s(1.0));
         assert!(global_is_eval());
         // eager computation after jvp gives a concrete tensor
         assert_tensor(&(&s(2.0) + &s(5.0)), &s(7.0));
@@ -235,7 +274,7 @@ use crate::transform::jvp;
     #[test]
     fn global_interpreter_restored_after_panic() {
         let result = catch_unwind(AssertUnwindSafe(|| {
-            jvp(|x: Tensor| -> Tensor { let _ = &x * &x; panic!("panic inside jvp") }, s(2.0), Some(s(1.0)))
+            jvp(|x: Tensor| -> Tensor { let _ = &x * &x; panic!("panic inside jvp") }, s(2.0), s(1.0))
         }));
         assert!(result.is_err());
         assert!(global_is_eval());
@@ -265,14 +304,14 @@ use crate::transform::jvp;
     fn sub_with_constant() {
         assert_tensor(&d(|x: Tensor| s(10.0) - &x, s(3.0)), &s(-1.0));
         assert_tensor(&d(|x: Tensor| &x - s(10.0), s(3.0)), &s(1.0));
-        let (primal, _) = jvp(|x: Tensor| s(10.0) - &x, s(3.0), Some(s(1.0)));
+        let (primal, _) = jvp(|x: Tensor| s(10.0) - &x, s(3.0), s(1.0));
         assert_tensor(&primal, &s(7.0));
     }
  
     /// sub: 양쪽 다 상수 (None, None) -> tangent 0
     #[test]
     fn sub_of_constants() {
-        let (primal, tangent) = jvp(|_x: Tensor| s(10.0) - s(4.0), s(3.0), Some(s(1.0)));
+        let (primal, tangent) = jvp(|_x: Tensor| s(10.0) - s(4.0), s(3.0), s(1.0));
         assert_tensor(&primal, &s(6.0));
         assert_tensor(&tangent, &s(0.0));
     }
@@ -280,7 +319,7 @@ use crate::transform::jvp;
     /// x - x = 0, 미분도 0
     #[test]
     fn sub_self_is_zero() {
-        let (primal, tangent) = jvp(|x: Tensor| &x - &x, s(3.0), Some(s(1.0)));
+        let (primal, tangent) = jvp(|x: Tensor| &x - &x, s(3.0), s(1.0));
         assert_tensor(&primal, &s(0.0));
         assert_tensor(&tangent, &s(0.0));
     }
@@ -302,7 +341,7 @@ use crate::transform::jvp;
     /// -(-x) = x 이므로 미분은 1
     #[test]
     fn neg_involution() {
-        let (primal, tangent) = jvp(|x: Tensor| -(-x), s(2.5), Some(s(1.0)));
+        let (primal, tangent) = jvp(|x: Tensor| -(-x), s(2.5), s(1.0));
         assert_tensor(&primal, &s(2.5));
         assert_tensor(&tangent, &s(1.0));
     }
@@ -310,7 +349,7 @@ use crate::transform::jvp;
     /// 상수의 neg: tangent None이 그대로 None -> 0
     #[test]
     fn neg_of_constant() {
-        let (primal, tangent) = jvp(|_x: Tensor| -s(5.0), s(3.0), Some(s(1.0)));
+        let (primal, tangent) = jvp(|_x: Tensor| -s(5.0), s(3.0), s(1.0));
         assert_tensor(&primal, &s(-5.0));
         assert_tensor(&tangent, &s(0.0));
     }
@@ -353,7 +392,7 @@ use crate::transform::jvp;
     fn reduce_sum_jvp() {
         let x = Tensor::from_vec(vec![1.0, 2.0, 3.0, 4.0], vec![2, 2]);
         let v = Tensor::from_vec(vec![1.0, 10.0, 100.0, 1000.0], vec![2, 2]);
-        let (y, dy) = jvp(|x| x.reduce_sum(vec![1]), x, Some(v));
+        let (y, dy) = jvp(|x| x.reduce_sum(vec![1]), x, v);
         assert_tensor(&y, &Tensor::from_vec(vec![3.0, 7.0], vec![2]));
         assert_tensor(&dy, &Tensor::from_vec(vec![11.0, 1100.0], vec![2]));
     }
@@ -363,7 +402,7 @@ use crate::transform::jvp;
     fn reduce_sum_of_square_jvp() {
         let x = Tensor::from_vec(vec![1.0, 2.0, 3.0], vec![3]);
         let v = Tensor::from_vec(vec![1.0, 0.0, -1.0], vec![3]);
-        let (y, dy) = jvp(|x| (&x * &x).reduce_sum(vec![0]), x, Some(v));
+        let (y, dy) = jvp(|x| (&x * &x).reduce_sum(vec![0]), x, v);
         assert_tensor(&y, &s(14.0));
         assert_tensor(&dy, &s(-4.0));
     }
@@ -371,7 +410,7 @@ use crate::transform::jvp;
     /// 늘렸다가 줄이면 늘린 횟수만큼 곱해짐
     #[test]
     fn reduce_sum_of_broadcast_jvp() {
-        let (y, dy) = jvp(|x| x.broadcast_in_dim(vec![5], vec![]).reduce_sum(vec![0]), s(3.0), Some(s(2.0)));
+        let (y, dy) = jvp(|x| x.broadcast_in_dim(vec![5], vec![]).reduce_sum(vec![0]), s(3.0), s(2.0));
         assert_tensor(&y, &s(15.0));
         assert_tensor(&dy, &s(10.0));
     }
@@ -380,7 +419,7 @@ use crate::transform::jvp;
     #[test]
     fn reduce_sum_of_constant_jvp() {
         let c = Tensor::from_vec(vec![1.0, 2.0], vec![2]);
-        let (y, dy) = jvp(|_| (&c).reduce_sum(vec![0]), s(3.0), Some(s(1.0)));
+        let (y, dy) = jvp(|_| (&c).reduce_sum(vec![0]), s(3.0), s(1.0));
         assert_tensor(&y, &s(3.0));
         assert_tensor(&dy, &s(0.0));
     }
@@ -390,9 +429,9 @@ use crate::transform::jvp;
     fn reduce_sum_second_order_jvp() {
         let ones = || Tensor::from_vec(vec![1.0, 1.0], vec![2]);
         let (dy, ddy) = jvp(
-            |x| jvp(|x| (&(&x * &x) * &x).reduce_sum(vec![0]), x, Some(ones())).1,
+            |x| jvp(|x| (&(&x * &x) * &x).reduce_sum(vec![0]), x, ones()).1,
             Tensor::from_vec(vec![1.0, 2.0], vec![2]),
-            Some(ones())
+            ones()
         );
         assert_tensor(&dy, &s(15.0));
         assert_tensor(&ddy, &s(18.0));
@@ -434,7 +473,7 @@ use crate::transform::jvp;
             (t(vec![1.0, 2.0, 3.0, 4.0], vec![2, 2]), t(vec![5.0, 6.0, 7.0, 8.0], vec![2, 2]), vec![2, 2], vec![1, 0], vec![1.0, 3.0, 2.0, 4.0], vec![5.0, 7.0, 6.0, 8.0]),
         ];
         for (x, x_t, shape, dims, primal_ans, tangent_ans) in cases {
-            let (primal, tangent) = jvp(|x: Tensor| x.broadcast_in_dim(shape.clone(), dims.clone()), x, Some(x_t));
+            let (primal, tangent) = jvp(|x: Tensor| x.broadcast_in_dim(shape.clone(), dims.clone()), x, x_t);
             assert_dense(&primal, &t(primal_ans, shape.clone()));
             assert_dense(&tangent, &t(tangent_ans, shape.clone()));
         }
@@ -447,14 +486,14 @@ use crate::transform::jvp;
             let y = x.broadcast_in_dim(vec![2, 3], vec![]);
             assert_eq!(y.shape(), &[2, 3]);
             y
-        }, s(1.0), Some(s(1.0)));
+        }, s(1.0), s(1.0));
     }
 
     /// d/dx (broadcast(x) * w) = w
     #[test]
     fn broadcast_then_mul() {
         let w = t(vec![2.0, 3.0, 4.0], vec![3]);
-        let (primal, tangent) = jvp(|x: Tensor| x.broadcast_in_dim(vec![3], vec![]) * &w, s(5.0), Some(s(1.0)));
+        let (primal, tangent) = jvp(|x: Tensor| x.broadcast_in_dim(vec![3], vec![]) * &w, s(5.0), s(1.0));
         assert_dense(&primal, &t(vec![10.0, 15.0, 20.0], vec![3]));
         assert_dense(&tangent, &w);
     }
@@ -464,8 +503,8 @@ use crate::transform::jvp;
     fn broadcast_commutes_with_elementwise() {
         let b = |x: &Tensor| x.broadcast_in_dim(vec![2, 2], vec![1]);
         let (x, x_t) = (t(vec![3.0, -1.0], vec![2]), t(vec![1.0, 2.0], vec![2]));
-        let (p1, t1) = jvp(|x: Tensor| b(&(&x * &x)), x.clone(), Some(x_t.clone()));
-        let (p2, t2) = jvp(|x: Tensor| b(&x) * b(&x), x, Some(x_t));
+        let (p1, t1) = jvp(|x: Tensor| b(&(&x * &x)), x.clone(), x_t.clone());
+        let (p2, t2) = jvp(|x: Tensor| b(&x) * b(&x), x, x_t);
         for (primal, tangent) in [(p1, t1), (p2, t2)] {
             assert_dense(&primal, &t(vec![9.0, 1.0, 9.0, 1.0], vec![2, 2]));
             assert_dense(&tangent, &t(vec![6.0, -4.0, 6.0, -4.0], vec![2, 2]));
@@ -475,11 +514,11 @@ use crate::transform::jvp;
     /// 상수의 broadcast: tangent None이 그대로 None -> 0, shape은 broadcast된 shape
     #[test]
     fn broadcast_of_constant() {
-        let (primal, tangent) = jvp(|_x: Tensor| s(4.0).broadcast_in_dim(vec![3], vec![]), s(1.0), Some(s(1.0)));
+        let (primal, tangent) = jvp(|_x: Tensor| s(4.0).broadcast_in_dim(vec![3], vec![]), s(1.0), s(1.0));
         assert_dense(&primal, &t(vec![4.0, 4.0, 4.0], vec![3]));
         assert_dense(&tangent, &t(vec![0.0, 0.0, 0.0], vec![3]));
         // jvp 입력의 tangent가 None인 경우
-        let (_, tangent) = jvp(|x: Tensor| x.broadcast_in_dim(vec![3], vec![]), s(1.0), None);
+        let (_, tangent) = jvp(|x: Tensor| x.broadcast_in_dim(vec![3], vec![]), s(1.0), s(0.0));
         assert_dense(&tangent, &t(vec![0.0, 0.0, 0.0], vec![3]));
     }
 

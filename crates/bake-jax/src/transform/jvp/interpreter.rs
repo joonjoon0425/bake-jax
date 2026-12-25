@@ -21,7 +21,7 @@ pub(crate) fn process(op: Primitive<Tensor>, interpreter: Rc<JvpInterpreter>) ->
             // zero tangent for constant values
             Tensor::Concrete(_) => Dual { primal: t, tangent: None },
             Tensor::Traced(a) => {
-                match a.payload() {
+                match &a.payload {
                     TracerPayload::Jvp { dual: Dual { primal, tangent }, interpreter: other } => {
                         if Rc::ptr_eq(&interpreter, other) {
                             Dual { primal: primal.clone(), tangent: tangent.clone() }
