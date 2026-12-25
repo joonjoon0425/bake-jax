@@ -35,6 +35,8 @@ pub fn jvp<Input: Tree, Output: Tree, F: Fn(Input) -> Output>(f: F, primal: Inpu
 
     for (primal, tangent) in flattened_primal.into_iter().zip(flattened_tangent.into_iter()) {
         let aval = primal.aval();
+        assert_eq!(primal.shape(), tangent.shape(), "jvp:: primal and tangent shape mismatch: primal: {:?}, tangent: {:?}", primal.shape(), tangent.shape());
+        assert_eq!(primal.dtype(), tangent.dtype(), "jvp:: primal and tangent dtype mismatch: primal: {:?}, tangent: {:?}", primal.dtype(), tangent.dtype());
         // wrap the primal and tangent as Jvp payload tracer
         let tracer = Tensor::Traced(
             Rc::new(
@@ -540,5 +542,112 @@ use crate::transform::jvp;
         let y = t(vec![5.0, 7.0], vec![2]);
         assert_dense(&d(|x: Tensor| d(|y: Tensor| b(&x) * &y, y.clone()), s(3.0)), &t(vec![1.0, 1.0], vec![2]));
         assert_dense(&d(|x: Tensor| b(&x) * d(|_y: Tensor| b(&x), s(1.0)), s(3.0)), &t(vec![0.0, 0.0], vec![2]));
+    }
+
+    // ---- tree 입력과 출력 ----
+
+    #[derive(Debug, Clone, crate::tree::Tree)]
+    struct Params { w: Tensor, b: Option<Tensor> }
+
+    #[derive(Debug, Clone, crate::tree::Tree)]
+    struct Out { loss: Tensor, extra: Vec<Tensor> }
+
+    /// 1차원 텐서
+    fn v(data: &[f64]) -> Tensor { Tensor::from_vec(data.to_vec(), vec![data.len()]) }
+
+    /// f(x, y) = x^2 + y, df = 2x dx + dy
+    #[test]
+    fn tree_tuple_input() {
+        let (y, dy) = jvp(|(x, y): (Tensor, Tensor)| &x * &x + y, (v(&[1.0, 2.0]), v(&[-1.0, 3.0])), (v(&[1.0, 10.0]), v(&[5.0, 7.0])));
+        assert_tensor(&y, &v(&[0.0, 7.0]));
+        assert_tensor(&dy, &v(&[7.0, 47.0]));
+    }
+
+    /// {w, b} -> 스칼라: f = sum((w * c + b)^2), df = sum(2 (w * c + b) (dw * c + db)), c는 상수
+    #[test]
+    fn tree_params_to_scalar() {
+        let c = v(&[1.0, 2.0]);
+        let f = |p: Params| { let y = &p.w * &c + p.b.unwrap(); (&y * &y).reduce_sum(vec![0]) };
+        let p = Params { w: v(&[3.0, 4.0]), b: Some(v(&[5.0, 6.0])) };
+        // (dw, db, ans)
+        let cases = vec![
+            (v(&[1.0, 0.0]), v(&[0.0, 1.0]), 44.0),
+            // 한쪽만 변할 때
+            (v(&[1.0, 1.0]), v(&[0.0, 0.0]), 72.0),
+            (v(&[0.0, 0.0]), v(&[1.0, 1.0]), 44.0),
+        ];
+        for (dw, db, ans) in cases {
+            let (y, dy) = jvp(f, p.clone(), Params { w: dw, b: Some(db) });
+            assert_tensor(&y, &s(260.0));
+            assert_tensor(&dy, &s(ans));
+        }
+    }
+
+    /// 클로저로 잡은 상수 = tangent가 0인 입력
+    #[test]
+    fn tree_closure_constant_is_zero_tangent() {
+        let f = |w: &Tensor, b: &Tensor| (w * b * w).reduce_sum(vec![0]);
+        let (w, b, dw) = (v(&[1.0, 2.0]), v(&[3.0, 4.0]), v(&[1.0, -1.0]));
+        let closure = jvp(|w: Tensor| f(&w, &b), w.clone(), dw.clone());
+        let zero = jvp(|(w, b): (Tensor, Tensor)| f(&w, &b), (w, b.clone()), (dw, v(&[0.0, 0.0])));
+        assert_tensor(&closure.0, &zero.0);
+        assert_tensor(&closure.1, &zero.1);
+    }
+
+    /// 출력 잎마다 tangent: 계산한 값, 입력 그대로(두 번), 상수
+    #[test]
+    fn tree_struct_output() {
+        let c = v(&[8.0, 9.0]);
+        let f = |x: Tensor| Out { loss: (&x * &x).reduce_sum(vec![0]), extra: vec![x.clone(), c.clone(), x] };
+        let (y, dy) = jvp(f, v(&[1.0, 2.0]), v(&[10.0, 20.0]));
+        assert_tensor(&y.loss, &s(5.0));
+        assert_tensor(&dy.loss, &s(100.0));
+        for (output, ans) in y.extra.iter().zip([[1.0, 2.0], [8.0, 9.0], [1.0, 2.0]]) { assert_tensor(output, &v(&ans)); }
+        for (output, ans) in dy.extra.iter().zip([[10.0, 20.0], [0.0, 0.0], [10.0, 20.0]]) { assert_tensor(output, &v(&ans)); }
+        assert_eq!((y.extra.len(), dy.extra.len()), (3, 3));
+    }
+
+    /// 잎이 없는 입력 필드와 출력
+    #[test]
+    fn tree_empty() {
+        let x = Params { w: v(&[1.0, 2.0]), b: None };
+        let (y, dy) = jvp(|p: Params| p.w.reduce_sum(vec![0]), x.clone(), x);
+        assert_tensor(&y, &s(3.0));
+        assert_tensor(&dy, &s(3.0));
+        let (y, dy) = jvp(|_: Tensor| Vec::<Tensor>::new(), s(1.0), s(1.0));
+        assert!(y.is_empty() && dy.is_empty());
+    }
+
+    /// 중첩: f(x, y) = sum(x^2 y), d2f/dxdy = 2x, d2f/dx2 = 2y, d2f/dy2 = 0
+    #[test]
+    fn tree_mixed_second_derivative() {
+        let f = |(x, y): (Tensor, Tensor)| (&x * &x * &y).reduce_sum(vec![0]);
+        let xy = || (v(&[3.0, 4.0]), v(&[5.0, 6.0]));
+        let dx = || (v(&[1.0, 1.0]), v(&[0.0, 0.0]));
+        let dy = || (v(&[0.0, 0.0]), v(&[1.0, 1.0]));
+        let second = |a: (Tensor, Tensor), b: (Tensor, Tensor)| jvp(|xy: (Tensor, Tensor)| jvp(f, xy, a.clone()).1, xy(), b).1;
+        assert_tensor(&second(dx(), dy()), &s(14.0));
+        assert_tensor(&second(dy(), dx()), &s(14.0));
+        assert_tensor(&second(dx(), dx()), &s(22.0));
+        assert_tensor(&second(dy(), dy()), &s(0.0));
+    }
+
+    /// primal과 tangent의 구조가 다름
+    #[test]
+    fn tree_structure_mismatch() {
+        let one = || v(&[1.0]);
+        assert!(catch_unwind(AssertUnwindSafe(|| jvp(|x: Vec<Tensor>| x, vec![one()], vec![one(), one()]))).is_err());
+        assert!(catch_unwind(AssertUnwindSafe(|| jvp(|p: Params| p.w, Params { w: one(), b: Some(one()) }, Params { w: one(), b: None }))).is_err());
+        // panic이 난 뒤에도 인터프리터는 원래대로
+        assert!(matches!(&*current_interpreter(), Interpreter::Eval));
+    }
+
+    /// 구조는 같지만 잎의 shape이나 dtype이 다름
+    #[test]
+    fn tree_leaf_mismatch() {
+        let f = |x: Tensor| x + v(&[0.0, 0.0]);
+        let x = || v(&[1.0, 2.0]);
+        assert!(catch_unwind(AssertUnwindSafe(|| jvp(f, x(), v(&[1.0, 2.0, 3.0])))).is_err());
+        assert!(catch_unwind(AssertUnwindSafe(|| jvp(f, x(), Tensor::from_vec(vec![1i64, 2], vec![2])))).is_err());
     }
 }
