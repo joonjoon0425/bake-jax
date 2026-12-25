@@ -1,12 +1,12 @@
 //! `Tree` structure trait
 //! - equals the pytree structure of jax
+pub use bake_jax_macros::Tree;
 
 use crate::tensor::Tensor;
-
 /// tree structure
 pub trait Tree {
     /// the structure of `Tree`
-    type Structure: PartialEq;
+    type Structure: PartialEq + std::fmt::Debug;
     /// flatten itself and turn it into vector of `Tensor`, writing it in given `&mut Vec`, and returns structure
     /// - this function can be called alone, but has wrapper function `tree_flatten` which allocates `Vec` automatically
     fn flatten(self, leaves: &mut Vec<Tensor>) -> Self::Structure;
@@ -93,4 +93,5 @@ impl_tree_tuple!(A, B, C, D, E, F);
 impl_tree_tuple!(A, B, C, D, E, F, G);
 impl_tree_tuple!(A, B, C, D, E, F, G, H);
 impl_tree_tuple!(A, B, C, D, E, F, G, H, I);
+impl_tree_tuple!(A, B, C, D, E, F, G, H, I, J);
 impl_tree_tuple!(A, B, C, D, E, F, G, H, I, J, K);

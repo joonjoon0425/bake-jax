@@ -5,6 +5,9 @@ version = 4
 [[package]]
 name = "bake-jax"
 version = "0.1.0"
+dependencies = [
+ "bake-jax-macros",
+]
 
 [[package]]
 name = "bake-jax-macros"

@@ -13,3 +13,4 @@ license = "MIT"
 repository = "https://github.com/joonjoon0425/bake-jax"
 
 [workspace.dependencies]
+bake-jax-macros = { path = "crates/bake-jax-macros" }
