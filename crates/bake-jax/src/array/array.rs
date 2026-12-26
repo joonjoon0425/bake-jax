@@ -68,24 +68,24 @@ impl Array {
     }
 
     /// create array filled with zeros
-    /// - same shape and device as given array
-    pub fn zeros_like(array: &Array) -> Self {
-        Array::zeros(array.shape().to_vec(), array.dtype())
+    /// - same shape and device as given `ShapedArray`
+    pub fn zeros_like(aval: ShapedArray) -> Self {
+        Array::zeros(aval.shape, aval.dtype)
     }
 
     /// create array filled with ones
-    /// - same shape and device as given array
-    pub fn ones_like(array: &Array) -> Self {
-        Array::ones(array.shape().to_vec(), array.dtype())
+    /// - same shape and device as given `ShapedArray`
+    pub fn ones_like(aval: ShapedArray) -> Self {
+        Array::ones(aval.shape, aval.dtype)
     }
 
     /// create array filled with given value
-    /// - same shape and device as given array
+    /// - same shape and device as given `ShapedArray`
     /// - promotes the value to given array dtype
-    pub fn full_like<S: Scalar>(array: &Array, value: S) -> Self {
-        let shape = array.shape().to_vec();
+    pub fn full_like<S: Scalar>(aval: ShapedArray, value: S) -> Self {
+        let shape = aval.shape;
         let value = value.into_scalar_value();
-        let value = value.cast(array.dtype());
+        let value = value.cast(aval.dtype);
         match value {
             ScalarValue::Bool(value) => Array::full(shape, value),
             ScalarValue::I64(value) => Array::full(shape, value),
