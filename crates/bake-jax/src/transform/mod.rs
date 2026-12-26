@@ -6,6 +6,7 @@ pub(crate) mod payload;
 mod eval;
 mod jvp;
 mod vmap;
+mod compile;
 
 pub use jvp::jvp;
 pub use vmap::vmap;

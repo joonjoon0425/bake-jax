@@ -3,7 +3,7 @@
 use super::Tree;
 
 /// convenient axes enum for `vmap`
-pub enum InAxes<T: Tree> {
+pub enum Axes<T: Tree> {
     /// apply same batch dimension to all elements in tree
     All(Option<usize>),
     /// apply batch dimension each

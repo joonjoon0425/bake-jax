@@ -69,7 +69,7 @@ pub(crate) fn expand(ast: &DeriveInput) -> syn::Result<TokenStream> {
 
             #[doc = #axes_doc]
             pub struct #axes_name #impl_generics #where_clause {
-                #( #field_vis #field_idents: ::bake_jax::tree::InAxes<#field_types>, )*
+                #( #field_vis #field_idents: ::bake_jax::tree::Axes<#field_types>, )*
             }
 
             impl #impl_generics #tree for #name #ty_generics #where_clause {
@@ -100,14 +100,14 @@ pub(crate) fn expand(ast: &DeriveInput) -> syn::Result<TokenStream> {
                     }
                 }
 
-                fn flatten_axes(structure: &Self::Structure, axes: &::bake_jax::tree::InAxes<Self>, leaves: &mut Vec<Option<usize>>) {
+                fn flatten_axes(structure: &Self::Structure, axes: &::bake_jax::tree::Axes<Self>, leaves: &mut Vec<Option<usize>>) {
                     match axes {
-                        ::bake_jax::tree::InAxes::All(axes) => {
+                        ::bake_jax::tree::Axes::All(axes) => {
                             #(
-                                <#field_types as #tree>::flatten_axes(&structure.#field_idents, &::bake_jax::tree::InAxes::All(*axes), leaves);
+                                <#field_types as #tree>::flatten_axes(&structure.#field_idents, &::bake_jax::tree::Axes::All(*axes), leaves);
                             )*
                         },
-                        ::bake_jax::tree::InAxes::Each(axes) => {
+                        ::bake_jax::tree::Axes::Each(axes) => {
                             #(
                                 <#field_types as #tree>::flatten_axes(&structure.#field_idents, &axes.#field_idents, leaves);
                             )*

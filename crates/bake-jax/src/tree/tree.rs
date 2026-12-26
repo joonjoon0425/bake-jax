@@ -1,4 +1,4 @@
-use crate::{tensor::Tensor, tree::InAxes};
+use crate::{tensor::Tensor, tree::Axes};
 /// tree structure
 pub trait Tree: Sized {
     /// the structure of `Tree`
@@ -13,7 +13,7 @@ pub trait Tree: Sized {
     fn unflatten(structure: &Self::Structure, flattened: &mut impl Iterator<Item = Tensor>) -> Self;
     /// flatten the axes into `Vec<Option<usize>>`
     /// - this function can be called alone, but has wrapper function `tree_flatten_axes` which allocates `Vec` automatically
-    fn flatten_axes(structure: &Self::Structure, axes: &InAxes<Self>, leaves: &mut Vec<Option<usize>>);
+    fn flatten_axes(structure: &Self::Structure, axes: &Axes<Self>, leaves: &mut Vec<Option<usize>>);
 }
 
 /// flatten the given tree into `Vec<Tensor>`
@@ -28,7 +28,7 @@ pub fn tree_flatten<T: Tree>(tree: T) -> (Vec<Tensor>, T::Structure) {
 /// flatten the given axes into `Vec<Option<usize>>`
 /// # Return
 /// - returns a flattened `axes`
-pub fn tree_flatten_axes<T: Tree>(structure: &T::Structure, axes: &InAxes<T>) -> Vec<Option<usize>> {
+pub fn tree_flatten_axes<T: Tree>(structure: &T::Structure, axes: &Axes<T>) -> Vec<Option<usize>> {
     let mut leaves = vec![];
     T::flatten_axes(structure, axes, &mut leaves);
     leaves
@@ -63,10 +63,10 @@ impl Tree for Tensor {
         flattened.next().expect(&flatten_msg::<Self>())
     }
 
-    fn flatten_axes(_structure: &Self::Structure, axes: &InAxes<Self>, leaves: &mut Vec<Option<usize>>) {
+    fn flatten_axes(_structure: &Self::Structure, axes: &Axes<Self>, leaves: &mut Vec<Option<usize>>) {
         let axis = match axes {
-            InAxes::All(axis) => axis,
-            InAxes::Each(axis) => axis
+            Axes::All(axis) => axis,
+            Axes::Each(axis) => axis
         };
         leaves.push(*axis)
     }
@@ -74,7 +74,7 @@ impl Tree for Tensor {
 
 impl<T: Tree> Tree for Vec<T> {
     type Structure = Vec<T::Structure>;
-    type Axes = Vec<InAxes<T>>;
+    type Axes = Vec<Axes<T>>;
 
     fn flatten(self, leaves: &mut Vec<Tensor>) -> Self::Structure {
         self.into_iter().map(|tree| { tree.flatten(leaves) }).collect()
@@ -84,14 +84,14 @@ impl<T: Tree> Tree for Vec<T> {
         structure.iter().map(|st| T::unflatten(st, flattened)).collect()
     }
 
-    fn flatten_axes(structure: &Self::Structure, axes: &InAxes<Self>, leaves: &mut Vec<Option<usize>>) {
+    fn flatten_axes(structure: &Self::Structure, axes: &Axes<Self>, leaves: &mut Vec<Option<usize>>) {
         match axes {
-            InAxes::All(axes) => {
+            Axes::All(axes) => {
                 for st in structure {
-                    T::flatten_axes(st, &InAxes::All(*axes), leaves);
+                    T::flatten_axes(st, &Axes::All(*axes), leaves);
                 }
             },
-            InAxes::Each(axes) => {
+            Axes::Each(axes) => {
                 for (st, axes) in structure.iter().zip(axes.into_iter()) {
                     T::flatten_axes(st, axes, leaves);
                 }
@@ -102,8 +102,7 @@ impl<T: Tree> Tree for Vec<T> {
 
 impl<T: Tree> Tree for Option<T> {
     type Structure = Option<T::Structure>;
-    /// may change to `InAxes<T>`
-    type Axes = Option<InAxes<T>>;
+    type Axes = Option<Axes<T>>;
 
     fn flatten(self, leaves: &mut Vec<Tensor>) -> Self::Structure {
         match self {
@@ -119,15 +118,15 @@ impl<T: Tree> Tree for Option<T> {
         }
     }
 
-    fn flatten_axes(structure: &Self::Structure, axes: &InAxes<Self>, leaves: &mut Vec<Option<usize>>) {
+    fn flatten_axes(structure: &Self::Structure, axes: &Axes<Self>, leaves: &mut Vec<Option<usize>>) {
         match axes {
-            InAxes::All(axes) => {
+            Axes::All(axes) => {
                 match structure {
-                    Some(st) => T::flatten_axes(st, &InAxes::All(*axes), leaves),
+                    Some(st) => T::flatten_axes(st, &Axes::All(*axes), leaves),
                     None => {},
                 }
             },
-            InAxes::Each(axes) => {
+            Axes::Each(axes) => {
                 match (structure, axes) {
                     (Some(st), Some(axes)) => T::flatten_axes(st, axes, leaves),
                     (None, None) => {},
@@ -142,7 +141,7 @@ macro_rules! impl_tree_tuple {
     ($($T:ident $a:tt),+) => {
         impl<$($T: Tree,)+> Tree for ($($T,)+) {
             type Structure = ($($T::Structure,)+);
-            type Axes = ($(InAxes<$T>,)+);
+            type Axes = ($(Axes<$T>,)+);
 
             fn flatten(self, leaves: &mut Vec<Tensor>) -> Self::Structure {
                 #[allow(non_snake_case)]
@@ -156,14 +155,14 @@ macro_rules! impl_tree_tuple {
                 ($($T::unflatten($T, flattened),)+)
             }
 
-            fn flatten_axes(structure: &Self::Structure, axes: &InAxes<Self>, leaves: &mut Vec<Option<usize>>) {
+            fn flatten_axes(structure: &Self::Structure, axes: &Axes<Self>, leaves: &mut Vec<Option<usize>>) {
                 #[allow(non_snake_case)]
                 let ($($T, )+) = structure;
                 match axes {
-                    InAxes::All(axes) => {
-                        $($T::flatten_axes($T, &InAxes::All(*axes), leaves);)+
+                    Axes::All(axes) => {
+                        $($T::flatten_axes($T, &Axes::All(*axes), leaves);)+
                     },
-                    InAxes::Each(axes) => {
+                    Axes::Each(axes) => {
                         let ($($a, )+) = axes;
                         $($T::flatten_axes($T, $a, leaves);)+
                     }

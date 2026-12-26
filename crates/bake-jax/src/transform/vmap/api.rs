@@ -10,7 +10,7 @@ use crate::transform::vmap::VmapInterpreter;
 use crate::tree::*;
 
 /// vector mapping transformation
-pub fn vmap<Input: Tree, Output: Tree, F: Fn(Input) -> Output>(f: F, in_axes: InAxes<Input>) -> impl Fn(Input) -> Output {
+pub fn vmap<Input: Tree, Output: Tree, F: Fn(Input) -> Output>(f: F, in_axes: Axes<Input>) -> impl Fn(Input) -> Output {
     move |input: Input| {
         let (flattened_input, input_structure) = tree_flatten(input);
         let flattened_axes = tree_flatten_axes(&input_structure, &in_axes);
@@ -120,7 +120,7 @@ mod claude_tests {
     use crate::transform::context::current_interpreter;
     use crate::transform::interpreter::Interpreter;
     use crate::transform::{jvp, vmap};
-use crate::tree::InAxes;
+use crate::tree::Axes;
 
     fn t(data: &[f64], shape: &[usize]) -> Tensor { Tensor::from_vec(data.to_vec(), shape.to_vec()) }
 
@@ -151,7 +151,7 @@ use crate::tree::InAxes;
         let shape = [vec![batch], outs[0].shape().to_vec()].concat();
         let stacked: Vec<f64> = outs.iter().flat_map(values).collect();
 
-        let output = vmap(f, InAxes::All(Some(0)))(xs.clone());
+        let output = vmap(f, Axes::All(Some(0)))(xs.clone());
         assert_eq!(output.shape(), &shape[..], "{name}: shape mismatch");
         assert_eq!(values(&output), stacked, "{name}");
     }
@@ -192,14 +192,14 @@ use crate::tree::InAxes;
             assert_eq!(y.shape(), &[4]);
             y
         };
-        assert_eq!(vmap(f, InAxes::All(Some(0)))(arange(&[3, 2, 4])).shape(), &[3, 4]);
+        assert_eq!(vmap(f, Axes::All(Some(0)))(arange(&[3, 2, 4])).shape(), &[3, 4]);
     }
 
     /// 중첩: 모든 짝의 곱 a[i] * b[j]
     #[test]
     fn nested() {
         let (a, b) = (t(&[1.0, 2.0, 3.0], &[3]), t(&[1.0, 10.0], &[2]));
-        let output = vmap(|a: Tensor| vmap(|b: Tensor| &a * b, InAxes::All(Some(0)))(b.clone()), InAxes::All(Some(0)))(a);
+        let output = vmap(|a: Tensor| vmap(|b: Tensor| &a * b, Axes::All(Some(0)))(b.clone()), Axes::All(Some(0)))(a);
         assert_tensor(&output, &t(&[1.0, 10.0, 2.0, 20.0, 3.0, 30.0], &[3, 2]));
     }
 
@@ -212,8 +212,8 @@ use crate::tree::InAxes;
         let ones = |shape: &[usize]| t(&vec![1.0; shape.iter().product()], shape);
         let ans = t(&[42.0, 86.0, 130.0], &[3]);
 
-        assert_tensor(&vmap(|x: Tensor| jvp(f, x, ones(&[2])).1, InAxes::All(Some(0)))(xs.clone()), &ans);
-        let (y, dy) = jvp(vmap(f, InAxes::All(Some(0))), xs, ones(&[3, 2]));
+        assert_tensor(&vmap(|x: Tensor| jvp(f, x, ones(&[2])).1, Axes::All(Some(0)))(xs.clone()), &ans);
+        let (y, dy) = jvp(vmap(f, Axes::All(Some(0))), xs, ones(&[3, 2]));
         assert_tensor(&y, &t(&[41.0, 169.0, 385.0], &[3]));
         assert_tensor(&dy, &ans);
     }
@@ -222,9 +222,9 @@ use crate::tree::InAxes;
     fn invalid() {
         let panics = |f: &dyn Fn() -> Tensor| catch_unwind(AssertUnwindSafe(f)).is_err();
         // 스칼라에는 묶을 축이 없음
-        assert!(panics(&|| vmap(|x: Tensor| x, InAxes::All(Some(0)))(t(&[1.0], &[]))));
+        assert!(panics(&|| vmap(|x: Tensor| x, Axes::All(Some(0)))(t(&[1.0], &[]))));
         // 원소의 shape이 다르면 vmap 안에서도 에러: [2] + [1]
-        assert!(panics(&|| vmap(|x: Tensor| x + t(&[1.0], &[1]), InAxes::All(Some(0)))(arange(&[3, 2]))));
+        assert!(panics(&|| vmap(|x: Tensor| x + t(&[1.0], &[1]), Axes::All(Some(0)))(arange(&[3, 2]))));
         // panic이 난 뒤에도 인터프리터는 원래대로
         assert!(matches!(&*current_interpreter(), Interpreter::Eval));
     }
@@ -243,8 +243,8 @@ mod claude_tree_tests {
     use crate::transform::context::current_interpreter;
     use crate::transform::interpreter::Interpreter;
     use crate::transform::{jvp, vmap};
-    use crate::tree::{InAxes, Tree, tree_flatten, tree_flatten_axes, tree_unflatten};
-    use InAxes::{All, Each};
+    use crate::tree::{Axes, Tree, tree_flatten, tree_flatten_axes, tree_unflatten};
+    use Axes::{All, Each};
 
     #[derive(Clone, Tree)]
     struct Linear { w: Tensor, b: Option<Tensor> }
@@ -252,7 +252,7 @@ mod claude_tree_tests {
     const MAP: Option<usize> = Some(0);
 
     /// `vmap`의 시그니처가 바뀌면 여기만 고치면 됨
-    fn run<I: Tree, O: Tree>(f: impl Fn(I) -> O, in_axes: InAxes<I>, input: I) -> O { vmap(f, in_axes)(input) }
+    fn run<I: Tree, O: Tree>(f: impl Fn(I) -> O, in_axes: Axes<I>, input: I) -> O { vmap(f, in_axes)(input) }
 
     fn t(data: &[f64], shape: &[usize]) -> Tensor { Tensor::from_vec(data.to_vec(), shape.to_vec()) }
 
@@ -277,7 +277,7 @@ mod claude_tree_tests {
     }
 
     /// i번째 배치만 잘라서 하나씩 계산하고 쌓은 것과 잎마다 비교
-    fn assert_matches_loop<I: Tree + Clone, O: Tree>(name: &str, f: impl Fn(I) -> O, in_axes: InAxes<I>, input: I) {
+    fn assert_matches_loop<I: Tree + Clone, O: Tree>(name: &str, f: impl Fn(I) -> O, in_axes: Axes<I>, input: I) {
         let (leaves, structure) = tree_flatten(input.clone());
         let axes = tree_flatten_axes(&structure, &in_axes);
         assert_eq!(leaves.len(), axes.len(), "{name}: number of axes");
@@ -308,7 +308,7 @@ mod claude_tree_tests {
     /// 축이 `flatten`의 잎 순서대로 펼쳐짐
     #[test]
     fn flatten_axes() {
-        fn check<T: Tree>(tree: T, axes: InAxes<T>, ans: &[Option<usize>]) {
+        fn check<T: Tree>(tree: T, axes: Axes<T>, ans: &[Option<usize>]) {
             assert_eq!(tree_flatten_axes(&tree_flatten(tree).1, &axes), ans);
         }
         let x = &arange(1, &[3]);
@@ -423,7 +423,7 @@ mod claude_tree_tests {
 
     #[test]
     fn invalid() {
-        let panics = |axes: fn() -> InAxes<(Tensor, Tensor)>, a: &[usize], b: &[usize]| {
+        let panics = |axes: fn() -> Axes<(Tensor, Tensor)>, a: &[usize], b: &[usize]| {
             let input = (arange(1, a), arange(1, b));
             catch_unwind(AssertUnwindSafe(|| run(|x| x, axes(), input))).is_err()
         };

@@ -7,7 +7,7 @@
 
 use bake_jax::prelude::*;
 use bake_jax::transform::vmap;
-use bake_jax::tree::InAxes;
+use bake_jax::tree::Axes;
 
 /// # issue 1
 /// - When calling `f` directly, it goes well
@@ -29,5 +29,5 @@ fn issue_1 () {
 
     f(x.clone());                                 // [4.0, 5.0]
     jvp(f, x.clone(), dx);                        // panic
-    vmap(f, InAxes::All(Some(0)))(x);            // panic
+    vmap(f, Axes::All(Some(0)))(x);            // panic
 }
