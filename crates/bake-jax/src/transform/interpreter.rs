@@ -5,7 +5,8 @@ use std::rc::Rc;
 use crate::primitive::Primitive;
 use crate::tensor::Tensor;
 use crate::transform::jvp::JvpInterpreter;
-use crate::transform::{eval, jvp};
+use crate::transform::vmap::VmapInterpreter;
+use crate::transform::{eval, jvp, vmap};
 
 /// interpreter enum
 #[derive(Debug, Clone)]
@@ -13,7 +14,9 @@ pub enum Interpreter {
     /// evaluation interpreter
     Eval,
     /// jacobian-vector product interpreter
-    Jvp(Rc<JvpInterpreter>)
+    Jvp(Rc<JvpInterpreter>),
+    /// vmap interpreter
+    Vmap(Rc<VmapInterpreter>),
 }
 
 impl Interpreter {
@@ -21,7 +24,8 @@ impl Interpreter {
     pub fn process_op(&self, op: Primitive<Tensor>) -> Tensor {
         match self {
             Interpreter::Eval => eval::process(op),
-            Interpreter::Jvp(interpreter) => jvp::process(op, interpreter.clone())
+            Interpreter::Jvp(interpreter) => jvp::process(op, interpreter.clone()),
+            Interpreter::Vmap(interpreter) => vmap::process(op, interpreter.clone()),
         }
     }
 }

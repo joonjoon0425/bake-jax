@@ -1,4 +1,4 @@
-use crate::transform::tracer_payload::Dual;
+use crate::transform::payload::Dual;
 use crate::tensor::{TensorReductionOps, TensorViewOps};
 
 pub(crate) fn add_jvp(lhs: Dual, rhs: Dual) -> Dual {

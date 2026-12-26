@@ -2,8 +2,10 @@
 
 pub(crate) mod interpreter;
 pub(crate) mod context;
-pub(crate) mod tracer_payload;
+pub(crate) mod payload;
 mod eval;
 mod jvp;
+mod vmap;
 
 pub use jvp::jvp;
+pub use vmap::vmap;

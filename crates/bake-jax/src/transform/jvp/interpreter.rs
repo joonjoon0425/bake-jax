@@ -5,8 +5,8 @@ use crate::tensor::Tensor;
 use crate::tensor::tracer::Tracer;
 use crate::transform::context::InterpreterGuard;
 use crate::transform::interpreter::Interpreter;
-use crate::transform::jvp::derivative::{add_jvp, broadcast_in_dim_jvp, mul_jvp, neg_jvp, reduce_sum_jvp, sub_jvp};
-use crate::transform::tracer_payload::{Dual, TracerPayload};
+use crate::transform::jvp::rule::*;
+use crate::transform::payload::{Dual, TracerPayload};
 
 #[derive(Debug)]
 pub struct JvpInterpreter { pub(crate) prev: Rc<Interpreter> }
@@ -30,6 +30,9 @@ pub(crate) fn process(op: Primitive<Tensor>, interpreter: Rc<JvpInterpreter>) ->
                             Dual { primal: Tensor::Traced(a), tangent: None }
                         }
                     },
+                    _ => {
+                        Dual { primal: Tensor::Traced(a), tangent: None }
+                    }
                 }
             }
         }
@@ -54,6 +57,9 @@ pub(crate) fn process(op: Primitive<Tensor>, interpreter: Rc<JvpInterpreter>) ->
             reduce_sum_jvp(operand, axes)
         }
     };
+
+    if dual.tangent.is_none() { return dual.primal; }
+    
     let aval = dual.primal.aval();
     let payload = TracerPayload::Jvp { interpreter, dual };
     Tensor::Traced(Rc::new(Tracer::new(payload, aval)))

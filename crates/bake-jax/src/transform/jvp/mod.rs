@@ -1,6 +1,6 @@
 mod interpreter;
 mod api;
-mod derivative;
+mod rule;
 
 pub(crate) use interpreter::{JvpInterpreter, process};
 

@@ -4,7 +4,7 @@ use crate::tensor::Tensor;
 use crate::tensor::tracer::Tracer;
 use crate::transform::context::InterpreterGuard;
 use crate::transform::interpreter::Interpreter;
-use crate::transform::tracer_payload::{Dual, TracerPayload};
+use crate::transform::payload::{Dual, TracerPayload};
 use crate::transform::context::current_interpreter;
 use crate::transform::jvp::JvpInterpreter;
 use crate::tree::Tree;
@@ -76,7 +76,11 @@ pub fn jvp<Input: Tree, Output: Tree, F: Fn(Input) -> Output>(f: F, primal: Inpu
                             (output, zeros)
                         }
                     },
-                
+                    // the output is not traced with jvp
+                    _ => {
+                        let zeros = Tensor::zeros_like(&output);
+                        (output, zeros)
+                    }
                 }
             },
             // when the output is concrete (given tracer was not used in `f` and produces constant value)

@@ -1,7 +1,7 @@
 //! tracer
 use crate::tensor::DType;
 use crate::tensor::aval::ShapedArray;
-use crate::transform::tracer_payload::TracerPayload;
+use crate::transform::payload::TracerPayload;
 
 /// tracer type
 #[derive(Debug, Clone)]
