@@ -1,4 +1,4 @@
-//! `bake-jax`: jax-like, minimal deep learning library
+//! # `bake-jax`: jax-like, minimal deep learning library
 //! - without `compile`, works eagerly
 //! - the network layer will be styled as `julia`'s `Lux`
 #![warn(missing_docs)]
@@ -14,5 +14,5 @@ pub extern crate self as bake_jax;
 pub mod prelude {
     pub use bake_jax::tensor::{Tensor, DType, TensorReductionOps, TensorViewOps};
     pub use bake_jax::transform::{jvp, vmap};
-    pub use bake_jax::tree::{Tree, tree_flatten, tree_unflatten, tree_flatten_axes};
+    pub use bake_jax::tree::{Tree, tree_flatten, tree_unflatten, tree_flatten_axes, Axes};
 }
