@@ -5,7 +5,7 @@ use super::storage::Storage;
 
 pub trait Scalar: Sized + Clone + Copy + PartialEq {
     fn dtype() -> DType;
-    fn as_storage(data: Vec<Self>) -> Storage;
+    fn into_storage(data: Vec<Self>) -> Storage;
     fn into_scalar_value(self) -> ScalarValue;
 }
 
@@ -30,6 +30,14 @@ impl ScalarValue {
             (ScalarValue::F64(v), DType::F64) => ScalarValue::F64(v),
         }
     }
+
+    pub fn dtype(&self) -> DType {
+        match self {
+            ScalarValue::Bool(_) => DType::Bool,
+            ScalarValue::I64(_) => DType::I64,
+            ScalarValue::F64(_) => DType::F64
+        }
+    }
 }
 
 macro_rules! primitive_scalar {
@@ -39,7 +47,7 @@ macro_rules! primitive_scalar {
                 DType::$dtype
             }
 
-            fn as_storage(data: Vec<Self>) -> Storage {
+            fn into_storage(data: Vec<Self>) -> Storage {
                 Storage::$dtype(std::rc::Rc::new(data))
             }
 

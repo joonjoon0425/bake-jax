@@ -19,7 +19,7 @@ impl Array {
     pub fn from_vec<S: Scalar>(data: Vec<S>, shape: Vec<usize>) -> Self {
         assert_eq!(data.len(), numel(&shape), "data length and shape mismatch");
         let layout = Layout::new_contiguous(shape);
-        let storage = S::as_storage(data);
+        let storage = S::into_storage(data);
         Self {
             storage,
             layout,

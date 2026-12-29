@@ -23,7 +23,7 @@ pub(crate) fn reduce_odometer<T: Scalar>(src: &[T], src_odo: Odometer, reduction
     for (src_idx, dst_idx) in src_odo.iter().zip(reduction_odo.iter()) {
         dst[dst_idx] = reduce_f(dst[dst_idx], src[src_idx]);
     }
-    T::as_storage(dst)
+    T::into_storage(dst)
 }
 
 macro_rules! reduce_op {
