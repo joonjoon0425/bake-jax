@@ -9,7 +9,7 @@ use bake_jax::prelude::*;
 use bake_jax::transform::vmap;
 use bake_jax::tree::Axes;
 
-/// # issue 1
+/// # issue
 /// - When calling `f` directly, it goes well
 /// - But when calling it inside `jvp` and `vmap` or any other interpreters other than `eval`, it panics.
 /// ## Cause

@@ -1,6 +1,6 @@
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use syn::{Data, DeriveInput, Fields, parse_quote};
+use syn::{Data, DeriveInput, Fields};
 
 pub(crate) fn expand(ast: &DeriveInput) -> syn::Result<TokenStream> {
     let name = &ast.ident;
@@ -22,16 +22,16 @@ pub(crate) fn expand(ast: &DeriveInput) -> syn::Result<TokenStream> {
     let tree = quote! { ::bake_jax::tree::Tree };
 
     // add `Tree` bound
-    let mut generics = ast.generics.clone();
-    {
-        let wc = generics.make_where_clause();
-        for f in fields.iter() {
-            let ty = &f.ty;
-            wc.predicates.push(parse_quote!(#ty: #tree));
-        }
-    }
+    // let mut generics = ast.generics.clone();
+    // {
+    //     let wc = generics.make_where_clause();
+    //     for f in fields.iter() {
+    //         let ty = &f.ty;
+    //         wc.predicates.push(parse_quote!(#ty: #tree));
+    //     }
+    // }
 
-    let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
+    let (impl_generics, ty_generics, where_clause) = ast.generics.split_for_impl();
     let field_idents: Vec<_> = fields.iter().map(|f| f.ident.clone().unwrap()).collect();
     let field_types: Vec<_> = fields.iter().map(|f| f.ty.clone()).collect();
     let field_vis: Vec<_> = fields.iter().map(|f| f.vis.clone()).collect();
