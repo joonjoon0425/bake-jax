@@ -19,7 +19,7 @@ use bake_jax::tree::Axes;
 /// ## Fix
 /// - Fixed `full_like` to get `ShapedArray` and `Tensor::Traced` branch to call `full_like`.
 #[test]
-fn issue_1 () {
+fn issue_0 () {
     let f = |x: Tensor| {
         let c = Tensor::full_like(&x, 3);
         x + c

@@ -15,7 +15,8 @@ where T::A: Tree
     t: T::A,
 }
 
-fn main() {
+#[test]
+fn issue_2() {
     let leaf = Node { value: Tensor::from_vec(vec!(1.0), vec!()), children: vec!() };
     let root = Node { value: Tensor::from_vec(vec!(2.0), vec!()), children: vec!(leaf) };
     let (leaves, _) = tree_flatten(root);

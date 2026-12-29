@@ -92,6 +92,8 @@ impl<T: Tree> Tree for Vec<T> {
                 }
             },
             Axes::Each(axes) => {
+                // check the tree structure and axes structure (length is all)
+                assert_eq!(structure.len(), axes.len(), "<{} as Tree>::flatten_axes: given axes length does not matches with given structure length", std::any::type_name::<Self>());
                 for (st, axes) in structure.iter().zip(axes.into_iter()) {
                     T::flatten_axes(st, axes, leaves);
                 }
