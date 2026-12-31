@@ -3,28 +3,17 @@ use crate::array::layout::Layout;
 use crate::array::odometer::Odometer;
 use crate::array::storage::Storage;
 use crate::array::utils::numel;
+use crate::primitive::rule::*;
+
 use std::rc::Rc;
 
-pub(crate) fn assert_reduction(shape: &[usize], axes: &[usize]) -> Vec<bool> {
-    let rank = shape.len();
-    let mut seen = vec![false; rank];
-    for &dim in axes {
-        assert!(dim < rank, "reduction: dimensions given as axes should be smaller than rank of the shape");
-        if seen[dim] {
-            panic!("reduction: dimensions given as axes must be all unique");
-        } else {
-            seen[dim] = true
-        }
-    }
-    seen
-}
-
-pub(crate) fn reduce_odometer<T: Scalar>(src: &[T], src_odo: Odometer, reduction_odo: Odometer, dst_len: usize, init: T, reduce_f: impl Fn(T, T) -> T) -> Storage {
+/// (running, value)
+fn reduce_odometer<T: Scalar, U: Scalar>(src: &[T], src_odo: Odometer, reduction_odo: Odometer, dst_len: usize, init: U, reduce_f: impl Fn(U, T) -> U) -> Storage {
     let mut dst = vec![init; dst_len];
     for (src_idx, dst_idx) in src_odo.iter().zip(reduction_odo.iter()) {
         dst[dst_idx] = reduce_f(dst[dst_idx], src[src_idx]);
     }
-    T::into_storage(dst)
+    U::into_storage(dst)
 }
 
 macro_rules! reduce_op {
@@ -37,19 +26,19 @@ macro_rules! reduce_op {
             Array::from_storage(Rc::new(data), $reduction_layout)
         }
     };
-    ($op:ident, bool: $fb:tt, i64: $fi:tt, f64: $ff:tt, $doc:literal) => {
+    ($op:ident, bool: $fb:tt, i64: $fi:tt, f64: $ff:tt, $dtype_check:ident, $doc:literal) => {
         impl Array {
             #[doc = $doc]
             pub fn $op(self, axes: Vec<usize>) -> Array {
-                let reduced = assert_reduction(self.shape(), &axes);
+                $dtype_check(self.dtype());
+                let (reduced_shape, reduced) = assert_reduction(self.shape(), &axes);
                 let kept_dims: Vec<_> = (0..reduced.len()).filter(|&d| !reduced[d]).collect();
-                let reduced_shape = kept_dims.iter().map(|&d| self.shape()[d]).collect();
 
                 let reduced_layout = Layout::new_contiguous(reduced_shape);
                 let odo = Odometer::new(self.layout());
                 let reduction_layout = reduced_layout.broadcast_in_dim(self.shape().to_vec(), kept_dims);
                 let reduction_odo = Odometer::new(&reduction_layout);
-
+                // the dtype must have been checked already at dtype_check
                 match &*self.storage {
                     Storage::Bool(a) => { reduce_op!(@arm $op, "bool", a, odo, reduction_odo, reduced_layout, $fb) },
                     Storage::I64(a) => { reduce_op!(@arm $op, "i64", a, odo, reduction_odo, reduced_layout, $fi) },
@@ -65,6 +54,7 @@ reduce_op!(
     bool: [unsupported],
     i64: [|x, y| x + y, 0],
     f64: [|x, y| x + y, 0.0],
+    assert_reduce_sum_dtype,
     "reduction with summation\n - removes reduced dimensions"
 );
 
@@ -73,6 +63,7 @@ reduce_op!(
     bool: [unsupported],
     i64: [|x, y| x * y, 1],
     f64: [|x, y| x * y, 1.0],
+    assert_reduce_prod_dtype,
     "reduction with production\n - removes reduced dimensions"
 );
 

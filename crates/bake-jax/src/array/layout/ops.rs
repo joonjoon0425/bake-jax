@@ -1,20 +1,8 @@
 //! layout operations
 
-use crate::array::{layout::Layout, utils::contiguous_stride};
-
-/// panics if the arguments violate the constraints of `stablehlo.broadcast_in_dim`
-pub(crate) fn assert_broadcast_in_dim(operand_shape: &[usize], shape: &[usize], broadcast_dimensions: &[usize]) {
-    // C2
-    assert_eq!(operand_shape.len(), broadcast_dimensions.len(), "broadcast_in_dim: operand rank and broadcast_dimensions length mismatch");
-    let mut seen = vec![false; shape.len()];
-    for (&n, &d) in operand_shape.iter().zip(broadcast_dimensions) {
-        // C3, C4, C5
-        assert!(d < shape.len(), "broadcast_in_dim: dimension {d} out of range for rank {}", shape.len());
-        assert!(!seen[d], "broadcast_in_dim: dimension {d} is not unique");
-        assert!(n == 1 || n == shape[d], "broadcast_in_dim: cannot broadcast size {n} to size {}", shape[d]);
-        seen[d] = true;
-    }
-}
+use crate::array::layout::Layout;
+use crate::array::utils::contiguous_stride;
+use crate::primitive::rule::assert_broadcast_in_dim;
 
 impl Layout {
     pub fn broadcast_in_dim(&self, shape: Vec<usize>, broadcast_dimensions: Vec<usize>) -> Layout {

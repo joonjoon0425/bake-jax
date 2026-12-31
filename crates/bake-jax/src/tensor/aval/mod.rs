@@ -2,6 +2,7 @@
 
 use crate::tensor::dtype::DType;
 use crate::primitive::Primitive;
+use crate::primitive::rule::*;
 
 /// array without concrete values
 #[derive(Debug, Clone)]
@@ -13,35 +14,32 @@ pub struct ShapedArray {
 pub(crate) fn aval_eval(primitive: &Primitive<ShapedArray>) -> Vec<ShapedArray> {
     match primitive {
         Primitive::Add(lhs, rhs) => {
-            assert_binop_aval("add", lhs, rhs);
+            assert_add_dtype(lhs.dtype, rhs.dtype);
+            assert_shape_eq(&lhs.shape, &rhs.shape, "add");
             vec![ShapedArray { shape: lhs.shape.clone(), dtype: lhs.dtype }]
         },
         Primitive::Mul(lhs, rhs) => {
-            assert_binop_aval("mul", lhs, rhs);
+            assert_mul_dtype(lhs.dtype, rhs.dtype);
+            assert_shape_eq(&lhs.shape, &rhs.shape, "mul");
             vec![ShapedArray { shape: lhs.shape.clone(), dtype: lhs.dtype }]
         },
         Primitive::Sub(lhs, rhs) => {
-            assert_binop_aval("sub", lhs, rhs);
+            assert_sub_dtype(lhs.dtype, rhs.dtype);
+            assert_shape_eq(&lhs.shape, &rhs.shape, "sub");
             vec![ShapedArray { shape: lhs.shape.clone(), dtype: lhs.dtype }]
         },
         Primitive::Neg(operand) => {
+            assert_neg_dtype(operand.dtype);
             vec![operand.clone()]
         },
-        Primitive::BroadcastInDim { operand, shape, .. } => {
+        Primitive::BroadcastInDim { operand, shape, broadcast_dimensions } => {
+            assert_broadcast_in_dim(&operand.shape, shape, broadcast_dimensions);
             vec![ShapedArray { shape: shape.clone(), dtype: operand.dtype }]
         },
         Primitive::ReduceSum { operand, axes } => {
-            let mut reduced = vec![false; operand.shape.len()];
-            for &axis in axes {
-                reduced[axis] = true;
-            }
-            let shape = (0..operand.shape.len()).filter(|&dim| !reduced[dim]).map(|dim| operand.shape[dim]).collect();
+            assert_reduce_sum_dtype(operand.dtype);
+            let (shape, _) = assert_reduction(&operand.shape, axes);
             vec![ShapedArray { shape, dtype: operand.dtype }]
         }
     }
-}
-
-pub(crate) fn assert_binop_aval(op_name: &'static str, lhs: &ShapedArray, rhs: &ShapedArray) {
-    assert_eq!(lhs.dtype, rhs.dtype, "aval_eval: dtype mismatch in `{op_name}`: lhs: {:?}, rhs: {:?}", lhs.dtype, rhs.dtype);
-    assert_eq!(lhs.shape, rhs.shape, "aval_eval: shape mismatch in `{op_name}`: lhs: {:?}, rhs: {:?}", lhs.shape, rhs.shape);
 }

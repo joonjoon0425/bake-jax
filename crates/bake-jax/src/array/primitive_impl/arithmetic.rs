@@ -1,12 +1,7 @@
 use crate::array::Array;
 use crate::array::storage::Storage;
 use crate::array::odometer::Odometer;
-
-impl Array {
-    pub(crate) fn check_shape(&self, other: &Array) -> bool {
-        self.layout.shape() == other.layout.shape()
-    }
-}
+use crate::primitive::rule::*;
 
 fn bin_op_odometer<T: Copy, U>(a: &[T], b: &[T], a_odo: Odometer, b_odo: Odometer, f: impl Fn(T, T) -> U) -> Vec<U> {
     let mut result = Vec::with_capacity(a_odo.len());
@@ -34,11 +29,12 @@ macro_rules! bin_op {
             Array::from_vec(data, $shape)
         }
     };
-    ($op:ident, bool: $fb:tt, i64: $fi:tt, f64: $ff:tt, $doc:literal) => {
+    ($op:ident, bool: $fb:tt, i64: $fi:tt, f64: $ff:tt, $dtype_check:expr, $doc:literal) => {
         impl Array {
             #[doc = $doc]
             pub fn $op(self, other: Array) -> Array {
-                assert!(self.check_shape(&other), "shape mismatch in {}: self: {:?}, other: {:?}", stringify!($op), self.shape(), other.shape());
+                $dtype_check(self.dtype(), other.dtype());
+                assert_shape_eq(self.shape(), other.shape(), stringify!(op));
                 let a_odo = Odometer::new(self.layout());
                 let b_odo = Odometer::new(other.layout());
                 
@@ -68,7 +64,7 @@ macro_rules! unary_op {
     (@arm $op:ident, $dtype:literal, $shape:ident, $a:ident, $a_odo:ident, [$f:expr]) => {
         { let data = unary_op_odometer(&$a, $a_odo, $f); Array::from_vec(data, $shape) }
     };
-    ($op:ident, bool: $fb:tt, i64: $fi:tt, f64: $ff:tt, $doc:literal) => {
+    ($op:ident, bool: $fb:tt, i64: $fi:tt, f64: $ff:tt, $dtype_check:expr, $doc:literal) => {
         impl Array {
             #[doc = $doc]
             pub fn $op(self) -> Array {
@@ -96,6 +92,7 @@ bin_op!(
     bool: [|x, y| x || y],
     i64: [|x, y| x + y],
     f64: [|x, y| x + y],
+    assert_add_dtype,
     "elementwise add"
 );
 
@@ -104,6 +101,7 @@ bin_op!(
     bool: [unsupported],
     i64: [|x, y| x - y],
     f64: [|x, y| x - y],
+    assert_sub_dtype,
     "elementwise sub"
 );
 
@@ -112,6 +110,7 @@ bin_op!(
     bool: [|x, y| x && y],
     i64: [|x, y| x * y],
     f64: [|x, y| x * y],
+    assert_mul_dtype,
     "elementwise multiplication"
 );
 
@@ -120,6 +119,7 @@ bin_op!(
     bool: [unsupported],
     i64: [|x, y| x < y],
     f64: [|x, y| x < y],
+    assert_ord_dtype,
     "elementwise less than"
 );
 
@@ -128,6 +128,7 @@ bin_op!(
     bool: [unsupported],
     i64: [|x, y| x <= y],
     f64: [|x, y| x <= y],
+    assert_ord_dtype,
     "elementwise less than or equal"
 );
 
@@ -136,6 +137,7 @@ bin_op!(
     bool: [unsupported],
     i64: [|x, y| x > y],
     f64: [|x, y| x > y],
+    assert_ord_dtype,
     "elementwise greater than"
 );
 
@@ -144,6 +146,7 @@ bin_op!(
     bool: [unsupported],
     i64: [|x, y| x >= y],
     f64: [|x, y| x >= y],
+    assert_ord_dtype,
     "elementwise greater than or equal"
 );
 
@@ -152,6 +155,7 @@ bin_op!(
     bool: [|x, y| x == y],
     i64: [|x, y| x == y],
     f64: [|x, y| x == y],
+    assert_eq_dtype,
     "elementwise equality"
 );
 
@@ -160,6 +164,7 @@ bin_op!(
     bool: [|x, y| x != y],
     i64: [|x, y| x != y],
     f64: [|x, y| x != y],
+    assert_eq_dtype,
     "elementwise non-equality"
 );
 
@@ -168,6 +173,7 @@ bin_op!(
     bool: [|x, y| x && y],
     i64: [unsupported],
     f64: [unsupported],
+    assert_bin_logical_dtype,
     "elementwise and"
 );
 
@@ -176,6 +182,7 @@ bin_op!(
     bool: [|x, y| x || y],
     i64: [unsupported],
     f64: [unsupported],
+    assert_bin_logical_dtype,
     "elementwise or"
 );
 
@@ -184,6 +191,7 @@ unary_op!(
     bool: [|x: bool| !x],
     i64: [|x: i64| !x],
     f64: [unsupported],
+    assert_unary_logical_dtype,
     "elementwise not"
 );
 
@@ -192,6 +200,7 @@ unary_op!(
     bool: [unsupported],
     i64: [|x: i64| -x],
     f64: [|x: f64| -x],
+    assert_neg_dtype,
     "elementwise negate"
 );
 
@@ -200,6 +209,7 @@ unary_op!(
     bool: [unsupported],
     i64: [unsupported],
     f64: [|x: f64| x.tanh()],
+    assert_float_dtype,
     "elementwise tanh"
 );
 
