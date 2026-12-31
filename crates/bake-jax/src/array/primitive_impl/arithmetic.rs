@@ -43,7 +43,7 @@ macro_rules! bin_op {
                 let b_odo = Odometer::new(other.layout());
                 
                 let shape = self.shape().to_vec();
-                match (&self.storage, &other.storage) {
+                match (&*self.storage, &*other.storage) {
                     (Storage::Bool(a), Storage::Bool(b)) => {
                         bin_op!(@arm $op, "bool", shape, a, b, a_odo, b_odo, $fb)
                     },
@@ -74,7 +74,7 @@ macro_rules! unary_op {
             pub fn $op(self) -> Array {
                 let a_odo = Odometer::new(self.layout());
                 let shape = self.shape().to_vec();
-                match &self.storage {
+                match &*self.storage {
                     Storage::Bool(a) => {
                         unary_op!(@arm $op, "bool", shape, a, a_odo, $fb)
                     },
@@ -232,7 +232,7 @@ mod tests {
 
         for (arr1, arr2, ans) in arr1_arr2_ans {
             let output = arr1.add(arr2);
-            match (output.storage, ans.storage) {
+            match (&*output.storage, &*ans.storage) {
                 (Storage::Bool(output), Storage::Bool(ans)) => assert_eq!(output, ans),
                 (Storage::I64(output), Storage::I64(ans)) => assert_eq!(output, ans),
                 (Storage::F64(output), Storage::F64(ans)) => assert_eq!(output, ans),
@@ -264,7 +264,7 @@ mod tests {
         ];
         for (arr1, arr2, ans) in arr1_arr2_ans {
             let output = arr1.mul(arr2);
-            match (output.storage, ans.storage) {
+            match (&*output.storage, &*ans.storage) {
                 (Storage::Bool(output), Storage::Bool(ans)) => assert_eq!(output, ans),
                 (Storage::I64(output), Storage::I64(ans)) => assert_eq!(output, ans),
                 (Storage::F64(output), Storage::F64(ans)) => assert_eq!(output, ans),
@@ -329,7 +329,7 @@ mod claude_tests {
     /// 값과 shape을 같이 비교 (NaN은 같은 자리에 NaN이면 같다고 봄)
     fn assert_same(output: Array, ans: Array) {
         assert_eq!(output.shape(), ans.shape(), "shape mismatch");
-        match (output.storage, ans.storage) {
+        match (&*output.storage, &*ans.storage) {
             (Storage::Bool(o), Storage::Bool(a)) => assert_eq!(o, a),
             (Storage::I64(o), Storage::I64(a)) => assert_eq!(o, a),
             (Storage::F64(o), Storage::F64(a)) => {
@@ -345,7 +345,7 @@ mod claude_tests {
     /// f64 허용 오차 비교 (값과 shape)
     fn assert_close(output: Array, ans: Array, tol: f64) {
         assert_eq!(output.shape(), ans.shape(), "shape mismatch");
-        match (output.storage, ans.storage) {
+        match (&*output.storage, &*ans.storage) {
             (Storage::F64(o), Storage::F64(a)) => {
                 assert_eq!(o.len(), a.len());
                 for (x, y) in o.iter().zip(a.iter()) {
@@ -357,7 +357,7 @@ mod claude_tests {
     }
 
     fn f64_values(a: &Array) -> Vec<f64> {
-        match &a.storage {
+        match &*a.storage {
             Storage::F64(v) => v.to_vec(),
             other => panic!("expected f64, got {other:?}"),
         }
@@ -383,7 +383,7 @@ mod claude_tests {
         ];
         for (a, b, ans) in arr1_arr2_ans {
             let output = a.lt(b);
-            if let (Storage::Bool(ans), Storage::Bool(output)) = (ans.storage, output.storage) {
+            if let (Storage::Bool(ans), Storage::Bool(output)) = (&*ans.storage, &*output.storage) {
                 assert_eq!(ans, output);
             } else {
                 unreachable!()
@@ -401,7 +401,7 @@ mod claude_tests {
         ];
         for (a, b, ans) in arr1_arr2_ans {
             let output = a.le(b);
-            if let (Storage::Bool(ans), Storage::Bool(output)) = (ans.storage, output.storage) {
+            if let (Storage::Bool(ans), Storage::Bool(output)) = (&*ans.storage, &*output.storage) {
                 assert_eq!(ans, output);
             } else {
                 unreachable!()
@@ -419,7 +419,7 @@ mod claude_tests {
         ];
         for (a, b, ans) in arr1_arr2_ans {
             let output = a.gt(b);
-            if let (Storage::Bool(ans), Storage::Bool(output)) = (ans.storage, output.storage) {
+            if let (Storage::Bool(ans), Storage::Bool(output)) = (&*ans.storage, &*output.storage) {
                 assert_eq!(ans, output);
             } else {
                 unreachable!()
@@ -436,7 +436,7 @@ mod claude_tests {
         ];
         for (a, b, ans) in arr1_arr2_ans {
             let output = a.ge(b);
-            if let (Storage::Bool(ans), Storage::Bool(output)) = (ans.storage, output.storage) {
+            if let (Storage::Bool(ans), Storage::Bool(output)) = (&*ans.storage, &*output.storage) {
                 assert_eq!(ans, output);
             } else {
                 unreachable!()
@@ -455,7 +455,7 @@ mod claude_tests {
         ];
         for (a, b, ans) in arr1_arr2_ans {
             let output = a.eq(b);
-            match (ans.storage, output.storage) {
+            match (&*ans.storage, &*output.storage) {
                 (Storage::Bool(ans), Storage::Bool(output)) => assert_eq!(ans, output),
                 (Storage::I64(ans), Storage::I64(output)) => assert_eq!(ans, output),
                 (Storage::F64(ans), Storage::F64(output)) => assert_eq!(ans, output),
@@ -474,7 +474,7 @@ mod claude_tests {
         ];
         for (a, b, ans) in arr1_arr2_ans {
             let output = a.neq(b);
-            match (ans.storage, output.storage) {
+            match (&*ans.storage, &*output.storage) {
                 (Storage::Bool(ans), Storage::Bool(output)) => assert_eq!(ans, output),
                 (Storage::I64(ans), Storage::I64(output)) => assert_eq!(ans, output),
                 (Storage::F64(ans), Storage::F64(output)) => assert_eq!(ans, output),
@@ -492,7 +492,7 @@ mod claude_tests {
         ];
         for (a, b, ans) in arr1_arr2_ans {
             let output = a.and(b);
-            match (ans.storage, output.storage) {
+            match (&*ans.storage, &*output.storage) {
                 (Storage::Bool(ans), Storage::Bool(output)) => assert_eq!(ans, output),
                 _ => unreachable!()
             }
@@ -508,7 +508,7 @@ mod claude_tests {
         ];
         for (a, b, ans) in arr1_arr2_ans {
             let output = a.or(b);
-            match (ans.storage, output.storage) {
+            match (&*ans.storage, &*output.storage) {
                 (Storage::Bool(ans), Storage::Bool(output)) => assert_eq!(ans, output),
                 _ => unreachable!()
             }
@@ -623,7 +623,7 @@ mod claude_tests {
  
         for (arr1, arr2, ans) in arr1_arr2_ans {
             let output = arr1.sub(arr2);
-            match (output.storage, ans.storage) {
+            match (&*output.storage, &*ans.storage) {
                 (Storage::Bool(output), Storage::Bool(ans)) => assert_eq!(output, ans),
                 (Storage::I64(output), Storage::I64(ans)) => assert_eq!(output, ans),
                 (Storage::F64(output), Storage::F64(ans)) => assert_eq!(output, ans),
@@ -637,7 +637,7 @@ mod claude_tests {
     fn sub_is_add_neg() {
         let x = Array::from_vec(vec![1.5f64, -2.0, 0.25, 8.0], vec![2, 2]);
         let y = Array::from_vec(vec![0.5f64, 3.0, -0.75, 8.0], vec![2, 2]);
-        match (x.clone().sub(y.clone()).storage, x.add(y.neg()).storage) {
+        match (&*x.clone().sub(y.clone()).storage, &*x.add(y.neg()).storage) {
             (Storage::F64(output), Storage::F64(ans)) => assert_eq!(output, ans),
             _ => unreachable!()
         }

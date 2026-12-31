@@ -133,7 +133,7 @@ use crate::tree::Axes;
     /// row-major values of a concrete tensor (views included)
     fn values(x: &Tensor) -> Vec<f64> {
         let Tensor::Concrete(a) = x else { panic!("expected concrete tensor, got tracer") };
-        match &a.contiguous().storage {
+        match &*a.contiguous().storage {
             Storage::F64(v) => v.to_vec(),
             other => panic!("expected f64 storage, got {other:?}"),
         }
@@ -265,7 +265,7 @@ mod claude_tree_tests {
     /// row-major values of a concrete tensor (views included)
     fn values(x: &Tensor) -> Vec<f64> {
         let Tensor::Concrete(a) = x else { panic!("expected concrete tensor, got tracer") };
-        match &a.contiguous().storage {
+        match &*a.contiguous().storage {
             Storage::F64(v) => v.to_vec(),
             other => panic!("expected f64 storage, got {other:?}"),
         }

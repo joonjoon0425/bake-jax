@@ -21,7 +21,7 @@ mod claude_tests {
     /// compare shape and elements (views are read through `contiguous`)
     fn assert_same(output: &Array, ans: &Array) {
         assert_eq!(output.shape(), ans.shape(), "shape mismatch");
-        match (&output.contiguous().storage, &ans.contiguous().storage) {
+        match (&*output.contiguous().storage, &*ans.contiguous().storage) {
             (Storage::Bool(output), Storage::Bool(ans)) => assert_eq!(output, ans),
             (Storage::I64(output), Storage::I64(ans)) => assert_eq!(output, ans),
             (Storage::F64(output), Storage::F64(ans)) => assert_eq!(output, ans),
@@ -75,10 +75,7 @@ mod claude_tests {
     fn shares_storage() {
         let operand = i64s(vec![1, 2, 3], vec![3]);
         let output = operand.clone().broadcast_in_dim(vec![4, 3], vec![1]);
-        match (&operand.storage, &output.storage) {
-            (Storage::I64(a), Storage::I64(b)) => assert!(Rc::ptr_eq(a, b)),
-            _ => unreachable!()
-        }
+        assert!(Rc::ptr_eq(operand.storage(), output.storage()));
     }
 
     /// view를 다시 broadcast

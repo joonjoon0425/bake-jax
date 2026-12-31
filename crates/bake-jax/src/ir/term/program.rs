@@ -19,6 +19,11 @@ pub struct Program {
 }
 
 impl Program {
+    /// create a new `Program`
+    pub fn new(in_binders: Vec<Var>, eqns: Vec<Eqn>, outs: Vec<Atom>) -> Self {
+        Self { in_binders, eqns, outs }
+    }
+
     /// return the type of `Program`
     /// # Panics
     /// - `in_binders` contains same variable more than once
@@ -106,5 +111,71 @@ pub fn atom_to_tensor(env: &BTreeMap<VarId, Tensor>, atom: &Atom) -> Tensor {
                 ScalarValue::F64(v) => Tensor::from_vec(vec![*v], vec![]),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::primitive::Primitive;
+    use crate::tensor::DType;
+    use crate::transform::{jvp, vmap};
+    use crate::tree::Axes;
+
+    fn var(shape: &[usize]) -> Var {
+        Var::new(ShapedArray { shape: shape.to_vec(), dtype: DType::F64 })
+    }
+
+    /// 같은 변수를 여러 곳에서 쓰기 위해 clone (id까지 그대로 복사됨)
+    fn atom(v: &Var) -> Atom { Atom::Var(v.clone()) }
+
+    fn t(data: &[f64], shape: &[usize]) -> Tensor { Tensor::from_vec(data.to_vec(), shape.to_vec()) }
+
+    fn assert_tensor(output: &Tensor, ans: &Tensor) {
+        assert_eq!(format!("{output:?}"), format!("{ans:?}"));
+    }
+
+    /// { lambda ; x:f64[2]. let
+    ///     y:f64[2] = mul x x
+    ///     z:f64[2] = add y x
+    ///   in (z,) }
+    fn square_plus_x() -> Program {
+        let (x, y, z) = (var(&[2]), var(&[2]), var(&[2]));
+        let eqns = vec![
+            Eqn::new(Primitive::Mul(atom(&x), atom(&x)), vec![y.clone()]),
+            Eqn::new(Primitive::Add(atom(&y), atom(&x)), vec![z.clone()]),
+        ];
+        let outs = vec![atom(&z)];
+        Program::new(vec![x], eqns, outs)
+    }
+
+    #[test]
+    fn ty() {
+        let ty = square_plus_x().ty();
+        assert_eq!((ty.in_tys.len(), ty.out_tys.len()), (1, 1));
+        assert_eq!(ty.out_tys[0].shape, vec![2]);
+        assert_eq!(ty.out_tys[0].dtype, DType::F64);
+    }
+
+    /// 한 프로그램을 여러 번 실행
+    #[test]
+    fn run_twice() {
+        let f = program_into_fn(square_plus_x());
+        assert_tensor(&f(vec![t(&[2.0, 3.0], &[2])])[0], &t(&[6.0, 12.0], &[2]));
+        assert_tensor(&f(vec![t(&[0.0, -1.0], &[2])])[0], &t(&[0.0, 0.0], &[2]));
+    }
+
+    /// d(x * x + x) = 2x + 1
+    #[test]
+    fn inside_transforms() {
+        let f = program_into_fn(square_plus_x());
+        let f = |x: Tensor| f(vec![x]).remove(0);
+
+        let (y, dy) = jvp(&f, t(&[2.0, 3.0], &[2]), t(&[1.0, 1.0], &[2]));
+        assert_tensor(&y, &t(&[6.0, 12.0], &[2]));
+        assert_tensor(&dy, &t(&[5.0, 7.0], &[2]));
+
+        let ys = vmap(&f, Axes::All(Some(0)))(t(&[1.0, 2.0, 3.0, 4.0], &[2, 2]));
+        assert_tensor(&ys, &t(&[2.0, 6.0, 12.0, 20.0], &[2, 2]));
     }
 }

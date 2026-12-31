@@ -6,7 +6,6 @@ use crate::primitive::Primitive;
 pub(crate) fn add(lhs: Tensor, rhs: Tensor) -> Tensor { bind(Primitive::Add(lhs, rhs)) }
 pub(crate) fn sub(lhs: Tensor, rhs: Tensor) -> Tensor { bind(Primitive::Sub(lhs, rhs)) }
 pub(crate) fn mul(lhs: Tensor, rhs: Tensor) -> Tensor { bind(Primitive::Mul(lhs, rhs)) }
-
 pub(crate) fn neg(operand: Tensor) -> Tensor { bind(Primitive::Neg(operand)) }
 
 macro_rules! std_ops_impl {

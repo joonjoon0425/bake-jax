@@ -48,7 +48,7 @@ macro_rules! primitive_scalar {
             }
 
             fn into_storage(data: Vec<Self>) -> Storage {
-                Storage::$dtype(std::rc::Rc::new(data))
+                Storage::$dtype(data)
             }
 
             fn into_scalar_value(self) -> ScalarValue {

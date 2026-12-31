@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use crate::tensor::aval::ShapedArray;
 use crate::tensor::dtype::DType;
 use super::layout::Layout;
@@ -9,7 +11,7 @@ use super::utils::*;
 /// - users won't use this
 #[derive(Debug, Clone)]
 pub struct Array {
-    pub(crate) storage: Storage,
+    pub(crate) storage: Rc<Storage>,
     pub(crate) layout: Layout,
 }
 
@@ -19,14 +21,14 @@ impl Array {
     pub fn from_vec<S: Scalar>(data: Vec<S>, shape: Vec<usize>) -> Self {
         assert_eq!(data.len(), numel(&shape), "data length and shape mismatch");
         let layout = Layout::new_contiguous(shape);
-        let storage = S::into_storage(data);
+        let storage = Rc::new(S::into_storage(data));
         Self {
             storage,
             layout,
         }
     }
 
-    pub(crate) fn from_storage(storage: Storage, layout: Layout) -> Self {
+    pub(crate) fn from_storage(storage: Rc<Storage>, layout: Layout) -> Self {
         assert_eq!(layout.shape().len(), layout.stride().len(), "Array::from_storage: shape and stride length mismatch");
         assert!(
             numel(layout.shape()) == 0
@@ -106,14 +108,14 @@ impl Array {
     }
     /// return the dtype of array
     pub fn dtype(&self) -> DType {
-        match &self.storage {
+        match &*self.storage {
             Storage::Bool(_) => DType::Bool,
             Storage::I64(_) => DType::I64,
             Storage::F64(_) => DType::F64,
         }
     }
 
-    pub(crate) fn storage(&self) -> &Storage {
+    pub(crate) fn storage(&self) -> &Rc<Storage> {
         &self.storage
     }
 

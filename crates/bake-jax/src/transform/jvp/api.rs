@@ -121,8 +121,8 @@ use crate::transform::jvp;
     /// f64 values of a concrete tensor
     fn values(t: &Tensor) -> Vec<f64> {
         match t {
-            Tensor::Concrete(a) => match &a.storage {
-                Storage::F64(v) => (**v).clone(),
+            Tensor::Concrete(a) => match &*a.storage {
+                Storage::F64(v) => (*v).clone(),
                 other => panic!("expected f64 storage, got {other:?}"),
             },
             Tensor::Traced(_) => panic!("expected concrete tensor, got tracer"),

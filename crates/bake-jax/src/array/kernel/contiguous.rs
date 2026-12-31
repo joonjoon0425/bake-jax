@@ -12,7 +12,7 @@ impl Array {
         else {
             let odometer = Odometer::new(self.layout());
             // CPU
-            match &self.storage {
+            match &*self.storage {
                 Storage::Bool(b) => {
                     let data = clone_slice_with_odometer(&b, odometer);
                     Array::from_vec(data, self.shape().to_vec())

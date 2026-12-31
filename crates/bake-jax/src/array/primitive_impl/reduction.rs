@@ -3,6 +3,7 @@ use crate::array::layout::Layout;
 use crate::array::odometer::Odometer;
 use crate::array::storage::Storage;
 use crate::array::utils::numel;
+use std::rc::Rc;
 
 pub(crate) fn assert_reduction(shape: &[usize], axes: &[usize]) -> Vec<bool> {
     let rank = shape.len();
@@ -33,7 +34,7 @@ macro_rules! reduce_op {
     (@arm $op:ident, $dtype:literal, $operand:ident, $odo:ident, $reduction_odo:ident, $reduction_layout:ident, [$f:expr, $init: expr]) => {
         {
             let data = reduce_odometer($operand, $odo, $reduction_odo, numel(&$reduction_layout.shape()), $init, $f);
-            Array::from_storage(data, $reduction_layout)
+            Array::from_storage(Rc::new(data), $reduction_layout)
         }
     };
     ($op:ident, bool: $fb:tt, i64: $fi:tt, f64: $ff:tt, $doc:literal) => {
@@ -49,7 +50,7 @@ macro_rules! reduce_op {
                 let reduction_layout = reduced_layout.broadcast_in_dim(self.shape().to_vec(), kept_dims);
                 let reduction_odo = Odometer::new(&reduction_layout);
 
-                match &self.storage {
+                match &*self.storage {
                     Storage::Bool(a) => { reduce_op!(@arm $op, "bool", a, odo, reduction_odo, reduced_layout, $fb) },
                     Storage::I64(a) => { reduce_op!(@arm $op, "i64", a, odo, reduction_odo, reduced_layout, $fi) },
                     Storage::F64(a) => { reduce_op!(@arm $op, "f64", a, odo, reduction_odo, reduced_layout, $ff) }
@@ -89,7 +90,7 @@ mod claude_tests {
     /// compare shape and elements (views are read through `contiguous`)
     fn assert_same(output: &Array, ans: &Array) {
         assert_eq!(output.shape(), ans.shape(), "shape mismatch");
-        match (&output.contiguous().storage, &ans.contiguous().storage) {
+        match (&*output.contiguous().storage, &*ans.contiguous().storage) {
             (Storage::Bool(output), Storage::Bool(ans)) => assert_eq!(output, ans),
             (Storage::I64(output), Storage::I64(ans)) => assert_eq!(output, ans),
             (Storage::F64(output), Storage::F64(ans)) => assert_eq!(output, ans),
@@ -183,7 +184,7 @@ mod claude_tests {
 
     /// 정의대로 계산: 남은 축의 좌표가 같은 원소끼리 모음
     fn naive(x: &Array, axes: &[usize], init: i64, f: impl Fn(i64, i64) -> i64) -> Array {
-        let Storage::I64(data) = &x.storage else { unreachable!() };
+        let Storage::I64(data) = &*x.storage else { unreachable!() };
         let kept: Vec<usize> = (0..x.shape().len()).filter(|d| !axes.contains(d)).collect();
         let out_shape: Vec<usize> = kept.iter().map(|&d| x.shape()[d]).collect();
         let out = indices(&out_shape).iter().map(|out_idx| {
