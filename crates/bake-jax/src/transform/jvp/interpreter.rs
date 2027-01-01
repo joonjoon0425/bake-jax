@@ -2,11 +2,11 @@ use std::rc::Rc;
 
 use crate::primitive::{Primitive, map_primitive_into};
 use crate::tensor::Tensor;
-use crate::tensor::tracer::Tracer;
+use crate::tensor::tracer::{JvpTracer, Tracer};
+use crate::tensor::tracer::Dual;
 use crate::transform::context::InterpreterGuard;
 use crate::transform::interpreter::Interpreter;
 use crate::transform::jvp::rule::*;
-use crate::transform::payload::{Dual, TracerPayload};
 
 #[derive(Debug)]
 pub struct JvpInterpreter { pub(crate) prev: Rc<Interpreter> }
@@ -20,18 +20,18 @@ pub(crate) fn process(op: Primitive<Tensor>, interpreter: Rc<JvpInterpreter>) ->
         match t {
             // zero tangent for constant values
             Tensor::Concrete(_) => Dual { primal: t, tangent: None },
-            Tensor::Traced(a) => {
-                match &a.payload {
-                    TracerPayload::Jvp { dual: Dual { primal, tangent }, interpreter: other } => {
-                        if Rc::ptr_eq(&interpreter, other) {
-                            Dual { primal: primal.clone(), tangent: tangent.clone() }
+            Tensor::Traced(t) => {
+                match &*t {
+                    Tracer::Jvp(jvp_t) => {
+                        if Rc::ptr_eq(&interpreter, &jvp_t.interpreter) {
+                            jvp_t.dual.clone()
                         } else {
                             // zero tangent for jvp tracers other than current one
-                            Dual { primal: Tensor::Traced(a), tangent: None }
+                            Dual { primal: Tensor::Traced(t), tangent: None }
                         }
                     },
                     _ => {
-                        Dual { primal: Tensor::Traced(a), tangent: None }
+                        Dual { primal: Tensor::Traced(t), tangent: None }
                     }
                 }
             }
@@ -61,6 +61,5 @@ pub(crate) fn process(op: Primitive<Tensor>, interpreter: Rc<JvpInterpreter>) ->
     if dual.tangent.is_none() { return dual.primal; }
     
     let aval = dual.primal.aval();
-    let payload = TracerPayload::Jvp { interpreter, dual };
-    Tensor::Traced(Rc::new(Tracer::new(payload, aval)))
+    Tensor::Traced(Rc::new(Tracer::Jvp(JvpTracer::new(interpreter, dual, aval))))
 }

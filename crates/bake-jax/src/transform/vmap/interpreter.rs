@@ -2,10 +2,9 @@ use std::rc::Rc;
 use crate::primitive::{Primitive, map_primitive_into};
 use crate::tensor::Tensor;
 use crate::tensor::aval::ShapedArray;
-use crate::tensor::tracer::Tracer;
+use crate::tensor::tracer::{Tracer, VmapTracer};
 use crate::transform::context::InterpreterGuard;
 use crate::transform::interpreter::Interpreter;
-use crate::transform::payload::TracerPayload;
 use crate::transform::vmap::rule::*;
 
 
@@ -20,17 +19,17 @@ pub(crate) fn process(op: Primitive<Tensor>, interpreter: Rc<VmapInterpreter>) -
     let op = map_primitive_into(op, |t: Tensor| {
         match t {
             Tensor::Concrete(_) => (t, None),
-            Tensor::Traced(a) => {
-                match &a.payload {
-                    TracerPayload::Vmap { interpreter: other, batched, batch_dim } => {
-                        if Rc::ptr_eq(&interpreter, other) {
-                            (batched.clone(), batch_dim.clone())
+            Tensor::Traced(t) => {
+                match &*t {
+                    Tracer::Vmap(vmap_t) => {
+                        if Rc::ptr_eq(&interpreter, &vmap_t.interpreter) {
+                            (vmap_t.batched.clone(), vmap_t.batch_dim.clone())
                         } else {
-                            (Tensor::Traced(a), None)
+                            (Tensor::Traced(t), None)
                         }
                     },
                     _ => {
-                        (Tensor::Traced(a), None)
+                        (Tensor::Traced(t), None)
                     }
                 }
             }
@@ -69,6 +68,5 @@ pub(crate) fn process(op: Primitive<Tensor>, interpreter: Rc<VmapInterpreter>) -
     
     let dtype = batched.dtype();
     let aval = ShapedArray { shape, dtype };
-    let payload = TracerPayload::Vmap { interpreter, batched, batch_dim };
-    Tensor::Traced(Rc::new(Tracer::new(payload, aval)))
+    Tensor::Traced(Rc::new(Tracer::Vmap(VmapTracer::new(interpreter, batched, batch_dim, aval))))
 }

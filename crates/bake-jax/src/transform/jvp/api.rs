@@ -1,10 +1,9 @@
 use std::rc::Rc;
 
 use crate::tensor::Tensor;
-use crate::tensor::tracer::Tracer;
+use crate::tensor::tracer::{Tracer, JvpTracer, Dual};
 use crate::transform::context::InterpreterGuard;
 use crate::transform::interpreter::Interpreter;
-use crate::transform::payload::{Dual, TracerPayload};
 use crate::transform::context::current_interpreter;
 use crate::transform::jvp::JvpInterpreter;
 use crate::tree::Tree;
@@ -40,9 +39,8 @@ pub fn jvp<Input: Tree, Output: Tree, F: Fn(Input) -> Output>(f: F, primal: Inpu
         // wrap the primal and tangent as Jvp payload tracer
         let tracer = Tensor::Traced(
             Rc::new(
-                Tracer::new(
-                    TracerPayload::Jvp { interpreter: jvp_interpreter.clone(), dual: Dual { primal, tangent: Some(tangent) } },
-                    aval
+                Tracer::Jvp(
+                    JvpTracer::new(jvp_interpreter.clone(), Dual { primal, tangent: Some(tangent) }, aval)
                 )
             )
         );
@@ -62,12 +60,12 @@ pub fn jvp<Input: Tree, Output: Tree, F: Fn(Input) -> Output>(f: F, primal: Inpu
     for output in flattened_output {
         let (p, t) = match &output {
             Tensor::Traced(t) => {
-                match &t.payload {
+                match &**t {
                     // the output is traced with jvp...
-                    TracerPayload::Jvp { interpreter: other, dual } => {
-                        if Rc::ptr_eq(&jvp_interpreter, other) {
+                    Tracer::Jvp(jvp_t) => {
+                        if Rc::ptr_eq(&jvp_interpreter, &jvp_t.interpreter) {
                             // the output tracer is our jvp tracer
-                            (dual.primal.clone(), dual.tangent.clone().unwrap_or_else(|| { Tensor::zeros_like(&dual.primal) }))
+                            (jvp_t.dual.primal.clone(), jvp_t.dual.tangent.clone().unwrap_or_else(|| { Tensor::zeros_like(&jvp_t.dual.primal) }))
                         } else {
                             // the output tracer is from outer jvp tracer, which is constant
                             // for example, in d/dx (x * d/dy x)

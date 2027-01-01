@@ -3,9 +3,9 @@ use std::rc::Rc;
 use crate::tensor::{Tensor, TensorViewOps};
 use crate::tensor::aval::ShapedArray;
 use crate::tensor::tracer::Tracer;
+use crate::tensor::tracer::VmapTracer;
 use crate::transform::context::{InterpreterGuard, current_interpreter};
 use crate::transform::interpreter::Interpreter;
-use crate::transform::payload::TracerPayload;
 use crate::transform::vmap::VmapInterpreter;
 use crate::tree::*;
 
@@ -46,9 +46,8 @@ pub fn vmap<Input: Tree, Output: Tree, F: Fn(Input) -> Output>(f: F, in_axes: Ax
                     let aval = ShapedArray { shape, dtype };
                     Tensor::Traced(
                         Rc::new(
-                            Tracer::new(
-                                TracerPayload::Vmap { interpreter: vmap_interpreter.clone(), batched: input, batch_dim: Some(in_axes) },
-                                aval
+                            Tracer::Vmap(
+                                VmapTracer::new(vmap_interpreter.clone(), input, Some(in_axes), aval)
                             )
                         )
                     )
@@ -74,12 +73,12 @@ pub fn vmap<Input: Tree, Output: Tree, F: Fn(Input) -> Output>(f: F, in_axes: Ax
                     broadcast_front(tensor, batch_size)
                 },
                 Tensor::Traced(t) => {
-                    match &t.payload {
-                        TracerPayload::Vmap { interpreter: other, batched, batch_dim } => {
-                            if Rc::ptr_eq(&vmap_interpreter, other) {
-                                match batch_dim {
-                                    Some(_) => batched.clone(),
-                                    None => broadcast_front(batched.clone(), batch_size)
+                    match &*t {
+                        Tracer::Vmap(vmap_t) => {
+                            if Rc::ptr_eq(&vmap_interpreter, &vmap_t.interpreter) {
+                                match vmap_t.batch_dim {
+                                    Some(_) => vmap_t.batched.clone(),
+                                    None => broadcast_front(vmap_t.batched.clone(), batch_size)
                                 }
                             } else {
                                 let tensor = Tensor::Traced(t.clone());

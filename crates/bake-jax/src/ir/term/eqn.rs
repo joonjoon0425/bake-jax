@@ -2,6 +2,8 @@
 //! - equals `JaxprEqn` from Autodidax1
 //! - the operations and variables are recorded here
 
+use std::fmt::Display;
+
 use super::atom::Atom;
 use super::var::Var;
 use crate::primitive::Primitive;
@@ -25,4 +27,22 @@ impl Eqn {
 
     /// return reference of `out_binders`
     pub fn out_binders(&self) -> &[Var] { &self.out_binders }
+}
+
+impl Display for Eqn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let out_binders = self.out_binders.iter().map(|var| {
+            format!("{var}")
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+
+        write!(f, "{out_binders} = {}", self.primitive)
+    }
+}
+
+impl std::fmt::Debug for Eqn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        <Self as Display>::fmt(self, f)
+    }
 }

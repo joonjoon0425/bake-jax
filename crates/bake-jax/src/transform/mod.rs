@@ -2,11 +2,11 @@
 
 pub(crate) mod interpreter;
 pub(crate) mod context;
-pub(crate) mod payload;
 mod eval;
-mod jvp;
-mod vmap;
-mod compile;
+pub(crate) mod jvp;
+pub(crate) mod vmap;
+pub(crate) mod record;
 
 pub use jvp::jvp;
 pub use vmap::vmap;
+pub use record::record;
