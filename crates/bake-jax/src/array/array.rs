@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use crate::tensor::aval::ShapedArray;
+use crate::tensor::aval::{AbstractValue, ShapedArray};
 use crate::tensor::dtype::DType;
 use super::layout::Layout;
 use super::storage::Storage;
@@ -133,6 +133,26 @@ impl Array {
 
     pub(crate) fn aval(&self) -> ShapedArray {
         ShapedArray { shape: self.shape().to_vec(), dtype: self.dtype() }
+    }
+}
+
+impl AbstractValue for Array {
+    fn shape(&self) -> &[usize] {
+        self.shape()
+    }
+
+    fn dtype(&self) -> DType {
+        self.dtype()
+    }
+}
+
+impl AbstractValue for &Array {
+    fn shape(&self) -> &[usize] {
+        (*self).shape()
+    }
+
+    fn dtype(&self) -> DType {
+        (*self).dtype()
     }
 }
 

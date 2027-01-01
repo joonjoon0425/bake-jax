@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use crate::array::{Array, Scalar};
-use crate::tensor::aval::ShapedArray;
+use crate::tensor::aval::{AbstractValue, ShapedArray};
 use crate::tensor::dtype::DType;
 use crate::tensor::tracer::Tracer;
 use crate::primitive::Primitive;
@@ -90,6 +90,16 @@ impl Tensor {
             Tensor::Concrete(a) => a.aval(),
             Tensor::Traced(a) => a.aval()
         }
+    }
+}
+
+impl AbstractValue for Tensor {
+    fn dtype(&self) -> DType {
+        self.dtype()
+    }
+
+    fn shape(&self) -> &[usize] {
+        self.shape()
     }
 }
 

@@ -1,6 +1,6 @@
 //! tracer
 use crate::tensor::DType;
-use crate::tensor::aval::ShapedArray;
+use crate::tensor::aval::{AbstractValue, ShapedArray};
 use crate::transform::payload::TracerPayload;
 
 /// tracer type
@@ -8,6 +8,16 @@ use crate::transform::payload::TracerPayload;
 pub struct Tracer {
     pub(crate) payload: TracerPayload,
     aval: ShapedArray,
+}
+
+impl AbstractValue for Tracer {
+    fn dtype(&self) -> DType {
+        self.aval.dtype
+    }
+
+    fn shape(&self) -> &[usize] {
+        &self.aval.shape
+    }
 }
 
 impl Tracer {

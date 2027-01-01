@@ -1,87 +1,78 @@
 use crate::array::Array;
+use crate::array::kernel::arithmetic::{bin_op_kernel, unary_op_kernel};
 use crate::array::storage::Storage;
 use crate::array::odometer::Odometer;
+use crate::array::utils::numel;
 use crate::primitive::rule::*;
 
-fn bin_op_odometer<T: Copy, U>(a: &[T], b: &[T], a_odo: Odometer, b_odo: Odometer, f: impl Fn(T, T) -> U) -> Vec<U> {
-    let mut result = Vec::with_capacity(a_odo.len());
-    for (a_idx, b_idx) in a_odo.iter().zip(b_odo.iter()) {
-        result.push(f(a[a_idx], b[b_idx]));
-    }
-    result
-}
-
-fn unary_op_odometer<T: Copy, U>(a: &[T], a_odo: Odometer, f: impl Fn(T) -> U) -> Vec<U> {
-    let mut result = Vec::with_capacity(a_odo.len());
-    for a_idx in a_odo.iter() {
-        result.push(f(a[a_idx]));
-    }
-    result
-}
-
 macro_rules! bin_op {
-    (@arm $op:ident, $dtype:literal, $shape:ident, $a:ident, $b:ident, $a_odo:ident, $b_odo:ident, [unsupported]) => {
-        { let _ = ($a, $b); panic!("{} is not supported for {}", stringify!($op), stringify!($dtype))}
+    (@arm $op:ident, $dtype:literal, $lhs:ident, $rhs:ident, $lhs_odo:ident, $rhs_odo:ident, $result_shape:ident, [unsupp]) => {
+        { let _ = ($lhs, $rhs); unreachable!("This code should not be reachable, since the dtype and shape check will filter this case: dtype: {}, op: {}", $dtype, stringify!($op)); }
     };
-    (@arm $op:ident, $dtype:literal, $shape:ident, $a:ident, $b:ident, $a_odo:ident, $b_odo:ident, [$f:expr]) => {
-        {
-            let data = bin_op_odometer(&$a, &$b, $a_odo, $b_odo, $f);
-            Array::from_vec(data, $shape)
-        }
-    };
-    ($op:ident, bool: $fb:tt, i64: $fi:tt, f64: $ff:tt, $dtype_check:expr, $doc:literal) => {
+    (@arm $op:ident, $dtype:literal, $lhs:ident, $rhs:ident, $lhs_odo:ident, $rhs_odo:ident, $result_shape:ident, [$elemwise_f:expr]) => {{
+        let numel = numel(&$result_shape);
+
+        let mut dst = vec![Default::default(); numel];
+        bin_op_kernel(&mut dst, $lhs, $rhs, $lhs_odo, $rhs_odo, $elemwise_f);
+        Array::from_vec(dst, $result_shape)
+    }};
+    ($op:ident, Bool: $elemwise_bool:tt, I64: $elemwise_i64:tt, F64: $elemwise_f64:tt, $dtype_check:ident, $shape_check:ident, $doc:literal) => {
         impl Array {
             #[doc = $doc]
             pub fn $op(self, other: Array) -> Array {
                 $dtype_check(self.dtype(), other.dtype());
-                assert_shape_eq(self.shape(), other.shape(), stringify!(op));
-                let a_odo = Odometer::new(self.layout());
-                let b_odo = Odometer::new(other.layout());
-                
+                $shape_check(self.shape(), other.shape(), stringify!($op));
+                let lhs_odo = Odometer::new(self.layout());
+                let rhs_odo = Odometer::new(other.layout());
+
                 let shape = self.shape().to_vec();
-                match (&*self.storage, &*other.storage) {
-                    (Storage::Bool(a), Storage::Bool(b)) => {
-                        bin_op!(@arm $op, "bool", shape, a, b, a_odo, b_odo, $fb)
-                    },
-                    (Storage::I64(a), Storage::I64(b)) => {
-                        bin_op!(@arm $op, "i64", shape, a, b, a_odo, b_odo, $fi)
-                    },
-                    (Storage::F64(a), Storage::F64(b)) => {
-                        bin_op!(@arm $op, "f64", shape, a, b, a_odo, b_odo, $ff)
-                    },
-                    _ => { panic!("the arithmetic with given dtype is not implemented, or dtype is mixed (the promotion is not implemented yet)") }
-                }
                 
+                match (&**self.storage(), &**other.storage()) {
+                    (Storage::Bool(lhs), Storage::Bool(rhs)) => {
+                        bin_op!(@arm $op, "bool", lhs, rhs, lhs_odo, rhs_odo, shape, $elemwise_bool)
+                    },
+                    (Storage::I64(lhs), Storage::I64(rhs)) => {
+                        bin_op!(@arm $op, "i64", lhs, rhs, lhs_odo, rhs_odo, shape, $elemwise_i64)
+                    },
+                    (Storage::F64(lhs), Storage::F64(rhs)) => {
+                        bin_op!(@arm $op, "f64", lhs, rhs, lhs_odo, rhs_odo, shape, $elemwise_f64)
+                    },
+                    _ => { unreachable!("This code should not be reachable. Check if you haven't implemented {} operation for newly added dtypes.", stringify!($op)) }
+                }
             }
         }
     }
 }
 
 macro_rules! unary_op {
-    (@arm $op:ident, $dtype:literal, $shape:ident, $a:ident, $a_odo:ident, [unsupported]) => {
-        { let _ = $a; panic!("{} is not supported for {}", stringify!($op), stringify!($dtype))}
+    (@arm $op:ident, $dtype:literal, $src:ident, $odo:ident, $result_shape:ident, [unsupp]) => {
+        { let _ = $src; unreachable!("This code should not be reachable, since the dtype and shape check will filter this case: dtype: {}, op: {}", $dtype, stringify!($op)); }
     };
-    (@arm $op:ident, $dtype:literal, $shape:ident, $a:ident, $a_odo:ident, [$f:expr]) => {
-        { let data = unary_op_odometer(&$a, $a_odo, $f); Array::from_vec(data, $shape) }
-    };
-    ($op:ident, bool: $fb:tt, i64: $fi:tt, f64: $ff:tt, $dtype_check:expr, $doc:literal) => {
+    (@arm $op:ident, $dtype:literal, $src:ident, $odo:ident, $result_shape:ident, [$f:expr]) => {{
+        let numel = numel(&$result_shape);
+
+        let mut dst = vec![Default::default(); numel];
+        unary_op_kernel(&mut dst, $src, $odo, $f);
+        Array::from_vec(dst, $result_shape)
+    }};
+    ($op:ident, Bool: $elemwise_bool:tt, I64: $elemwise_i64:tt, F64: $elemwise_f64:tt, $dtype_check:ident, $doc:literal) => {
         impl Array {
             #[doc = $doc]
             pub fn $op(self) -> Array {
-                let a_odo = Odometer::new(self.layout());
+                $dtype_check(self.dtype());
+                let src_odo = Odometer::new(self.layout());
                 let shape = self.shape().to_vec();
-                match &*self.storage {
-                    Storage::Bool(a) => {
-                        unary_op!(@arm $op, "bool", shape, a, a_odo, $fb)
+                match &**self.storage() {
+                    Storage::Bool(src) => {
+                        unary_op!(@arm $op, "bool", src, src_odo, shape, $elemwise_bool)    
                     },
-                    Storage::I64(a) => {
-                        unary_op!(@arm $op, "i64", shape, a, a_odo, $fi)
+                    Storage::I64(src) => {
+                        unary_op!(@arm $op, "i64", src, src_odo, shape, $elemwise_i64)
                     },
-                    Storage::F64(a) => {
-                        unary_op!(@arm $op, "f64", shape, a, a_odo, $ff)
+                    Storage::F64(src) => {
+                        unary_op!(@arm $op, "f64", src, src_odo, shape, $elemwise_f64)
                     },
                 }
-                
             }
         }
     }
@@ -89,129 +80,141 @@ macro_rules! unary_op {
 
 bin_op!(
     add,
-    bool: [|x, y| x || y],
-    i64: [|x, y| x + y],
-    f64: [|x, y| x + y],
+    Bool: [|x, y| x || y],
+    I64: [|x, y| x + y],
+    F64: [|x, y| x + y],
     assert_add_dtype,
-    "elementwise add"
-);
-
-bin_op!(
-    sub,
-    bool: [unsupported],
-    i64: [|x, y| x - y],
-    f64: [|x, y| x - y],
-    assert_sub_dtype,
-    "elementwise sub"
+    assert_shape_eq,
+    "elementwise `add` operation"
 );
 
 bin_op!(
     mul,
-    bool: [|x, y| x && y],
-    i64: [|x, y| x * y],
-    f64: [|x, y| x * y],
+    Bool: [|x, y| x && y],
+    I64: [|x, y| x * y],
+    F64: [|x, y| x * y],
     assert_mul_dtype,
-    "elementwise multiplication"
+    assert_shape_eq,
+    "elementwise `mul` operation"
+);
+
+bin_op!(
+    sub,
+    Bool: [unsupp],
+    I64: [|x, y| x - y],
+    F64: [|x, y| x - y],
+    assert_sub_dtype,
+    assert_shape_eq,
+    "elementwise `sub` operation"
 );
 
 bin_op!(
     lt,
-    bool: [unsupported],
-    i64: [|x, y| x < y],
-    f64: [|x, y| x < y],
-    assert_ord_dtype,
-    "elementwise less than"
+    Bool: [unsupp],
+    I64: [|x, y| x < y],
+    F64: [|x, y| x < y],
+    assert_lt_dtype,
+    assert_shape_eq,
+    "elementwise `lt` operation" 
 );
 
 bin_op!(
     le,
-    bool: [unsupported],
-    i64: [|x, y| x <= y],
-    f64: [|x, y| x <= y],
-    assert_ord_dtype,
-    "elementwise less than or equal"
+    Bool: [unsupp],
+    I64: [|x, y| x <= y],
+    F64: [|x, y| x <= y],
+    assert_le_dtype,
+    assert_shape_eq,
+    "elementwise `le` operation" 
 );
 
 bin_op!(
     gt,
-    bool: [unsupported],
-    i64: [|x, y| x > y],
-    f64: [|x, y| x > y],
-    assert_ord_dtype,
-    "elementwise greater than"
+    Bool: [unsupp],
+    I64: [|x, y| x > y],
+    F64: [|x, y| x > y],
+    assert_gt_dtype,
+    assert_shape_eq,
+    "elementwise `gt` operation" 
 );
 
 bin_op!(
     ge,
-    bool: [unsupported],
-    i64: [|x, y| x >= y],
-    f64: [|x, y| x >= y],
-    assert_ord_dtype,
-    "elementwise greater than or equal"
+    Bool: [unsupp],
+    I64: [|x, y| x >= y],
+    F64: [|x, y| x >= y],
+    assert_ge_dtype,
+    assert_shape_eq,
+    "elementwise `ge` operation" 
 );
 
 bin_op!(
     eq,
-    bool: [|x, y| x == y],
-    i64: [|x, y| x == y],
-    f64: [|x, y| x == y],
+    Bool: [|x, y| x == y],
+    I64: [|x, y| x == y],
+    F64: [|x, y| x == y],
     assert_eq_dtype,
-    "elementwise equality"
+    assert_shape_eq,
+    "elementwise `eq` operation"
 );
 
 bin_op!(
     neq,
-    bool: [|x, y| x != y],
-    i64: [|x, y| x != y],
-    f64: [|x, y| x != y],
-    assert_eq_dtype,
-    "elementwise non-equality"
+    Bool: [|x, y| x != y],
+    I64: [|x, y| x != y],
+    F64: [|x, y| x != y],
+    assert_neq_dtype,
+    assert_shape_eq,
+    "elementwise `neq` operation"
 );
 
 bin_op!(
     and,
-    bool: [|x, y| x && y],
-    i64: [unsupported],
-    f64: [unsupported],
-    assert_bin_logical_dtype,
-    "elementwise and"
+    Bool: [|x, y| x && y],
+    I64: [unsupp],
+    F64: [unsupp],
+    assert_and_dtype,
+    assert_shape_eq,
+    "elementwise `and` operation"
 );
 
 bin_op!(
     or,
-    bool: [|x, y| x || y],
-    i64: [unsupported],
-    f64: [unsupported],
-    assert_bin_logical_dtype,
-    "elementwise or"
+    Bool: [|x, y| x || y],
+    I64: [unsupp],
+    F64: [unsupp],
+    assert_or_dtype,
+    assert_shape_eq,
+    "elementwise `or` operation"
 );
 
 unary_op!(
     not,
-    bool: [|x: bool| !x],
-    i64: [|x: i64| !x],
-    f64: [unsupported],
-    assert_unary_logical_dtype,
-    "elementwise not"
+    Bool: [|x| !x],
+    I64: [|x| !x],
+    F64: [unsupp],
+    assert_not_dtype,
+    "elementwise `not` operation"
 );
 
 unary_op!(
     neg,
-    bool: [unsupported],
-    i64: [|x: i64| -x],
-    f64: [|x: f64| -x],
+    Bool: [unsupp],
+    I64: [|x| -x],
+    F64: [|x| -x],
     assert_neg_dtype,
-    "elementwise negate"
+    "elementwise `neg` operation"
 );
 
 unary_op!(
     tanh,
-    bool: [unsupported],
-    i64: [unsupported],
-    f64: [|x: f64| x.tanh()],
+    Bool: [unsupp],
+    I64: [unsupp],
+    F64: [|x| x.tanh()],
     assert_float_dtype,
-    "elementwise tanh"
+    "elementwise `tanh` operation"
 );
+
 
 #[cfg(test)]
 mod tests {
@@ -682,4 +685,216 @@ mod claude_tests {
     #[test] #[should_panic] fn add_dtype_mismatch_panics() { i(vec![1], vec![1]).add(f(vec![1.0], vec![1])); }
     // shape 불일치 (원소 수가 같아도)
     #[test] #[should_panic] fn add_shape_mismatch_panics() { i(vec![1, 2, 3, 4], vec![2, 2]).add(i(vec![1, 2, 3, 4], vec![4])); }
+}
+
+/// this test checks whether the direct `Array` operation call's primitive rules matches the `aval_eval`
+#[cfg(test)]
+mod claude_tests_rule_match {
+    //! 규칙(`primitive::rule`, `aval_eval`)과 실제 계산(`Array`)이 같은 말을 하는지 확인한다.
+    //! - 값이 맞는지는 보지 않는다. 그건 각 연산의 테스트가 맡는다.
+    //! - 어긋난 것을 모두 모아서 한 번에 보여 준다.
+    //!
+    //! 새 연산을 넣을 때
+    //! - `Primitive`에 있는 연산: `primitive_name`과 `primitive_cases`에 추가
+    //! - 아직 없는 연산: `bin_ops`나 `unary_ops`에 추가
+
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    use crate::array::Array;
+    use crate::primitive::Primitive;
+    use crate::primitive::rule::*;
+    use crate::tensor::aval::aval_eval;
+    use crate::tensor::{DType, Tensor, bind};
+
+    const DTYPES: [DType; 3] = [DType::Bool, DType::I64, DType::F64];
+
+    /// 비교 연산처럼 출력이 항상 `Bool`인지, 입력을 따라가는지
+    #[derive(Clone, Copy)]
+    enum Out { Bool, SameAsInput }
+
+    impl Out {
+        fn dtype(self, input: DType) -> DType {
+            match self { Out::Bool => DType::Bool, Out::SameAsInput => input }
+        }
+    }
+
+    type BinOp = (&'static str, fn(Array, Array) -> Array, fn(DType, DType), Out);
+    type UnaryOp = (&'static str, fn(Array) -> Array, fn(DType), Out);
+
+    fn bin_ops() -> Vec<BinOp> {
+        vec![
+            ("add", |a, b| a.add(b), assert_add_dtype, Out::SameAsInput),
+            ("sub", |a, b| a.sub(b), assert_sub_dtype, Out::SameAsInput),
+            ("mul", |a, b| a.mul(b), assert_mul_dtype, Out::SameAsInput),
+            ("lt", |a, b| a.lt(b), assert_lt_dtype, Out::Bool),
+            ("le", |a, b| a.le(b), assert_le_dtype, Out::Bool),
+            ("gt", |a, b| a.gt(b), assert_gt_dtype, Out::Bool),
+            ("ge", |a, b| a.ge(b), assert_ge_dtype, Out::Bool),
+            ("eq", |a, b| a.eq(b), assert_eq_dtype, Out::Bool),
+            ("neq", |a, b| a.neq(b), assert_neq_dtype, Out::Bool),
+            ("and", |a, b| a.and(b), assert_and_dtype, Out::Bool),
+            ("or", |a, b| a.or(b), assert_or_dtype, Out::Bool),
+        ]
+    }
+
+    fn unary_ops() -> Vec<UnaryOp> {
+        vec![
+            ("not", |a| a.not(), assert_not_dtype, Out::SameAsInput),
+            ("neg", |a| a.neg(), assert_neg_dtype, Out::SameAsInput),
+            ("tanh", |a| a.tanh(), assert_float_dtype, Out::SameAsInput),
+            ("reduce_sum", |a| a.reduce_sum(vec![1]), assert_reduce_sum_dtype, Out::SameAsInput),
+            ("reduce_prod", |a| a.reduce_prod(vec![1]), assert_reduce_prod_dtype, Out::SameAsInput),
+        ]
+    }
+
+    /// panic하면 `None`
+    fn run<R>(f: impl FnOnce() -> R) -> Option<R> {
+        catch_unwind(AssertUnwindSafe(f)).ok()
+    }
+
+    /// panic 메시지. panic하지 않으면 `None`
+    fn panic_message<R>(f: impl FnOnce() -> R) -> Option<String> {
+        let e = catch_unwind(AssertUnwindSafe(f)).err()?;
+        let message = e.downcast_ref::<String>().cloned()
+            .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()));
+        Some(message.unwrap_or_default())
+    }
+
+    /// 규칙이 걸렀어야 할 입력이 `unreachable!`까지 내려갔는지
+    fn hits_unreachable<R>(f: impl FnOnce() -> R) -> bool {
+        panic_message(f).is_some_and(|m| m.contains("entered unreachable code"))
+    }
+
+    fn report(mismatches: Vec<String>) {
+        assert!(mismatches.is_empty(), "규칙과 계산이 어긋남:\n{}", mismatches.join("\n"));
+    }
+
+    /// 규칙과 계산을 비교한다. 둘 다 panic하거나, 둘 다 되고 결과가 같아야 한다.
+    fn compare<T: PartialEq + std::fmt::Debug>(case: String, rule: Option<T>, real: Option<T>, mismatches: &mut Vec<String>) {
+        if rule != real {
+            let show = |x: Option<T>| x.map_or("panic".to_string(), |x| format!("{x:?}"));
+            mismatches.push(format!("- {case}: 규칙 = {}, 계산 = {}", show(rule), show(real)));
+        }
+    }
+
+    /// `assert_*_dtype`과 `Array` 메서드가 같은 dtype을 받고, 출력 dtype도 맞는지
+    /// - `Array` 메서드가 규칙을 직접 부르므로, 규칙이 필요 이상으로 좁은 것은 여기서 드러나지 않는다.
+    #[test]
+    fn array_methods_match_dtype_rules() {
+        let ones = |dtype| Array::ones(vec![2, 3], dtype);
+        let mut mismatches = vec![];
+
+        for (name, method, rule, out) in bin_ops() {
+            for lhs in DTYPES {
+                for rhs in DTYPES {
+                    let expected = run(|| rule(lhs, rhs)).map(|_| out.dtype(lhs));
+                    let real = run(|| method(ones(lhs), ones(rhs)).dtype());
+                    compare(format!("{name}({lhs:?}, {rhs:?})"), expected, real, &mut mismatches);
+                    if hits_unreachable(|| method(ones(lhs), ones(rhs))) {
+                        mismatches.push(format!("- {name}({lhs:?}, {rhs:?}): 검사가 거르지 못하고 unreachable!에 닿음"));
+                    }
+                }
+            }
+        }
+        for (name, method, rule, out) in unary_ops() {
+            for operand in DTYPES {
+                let expected = run(|| rule(operand)).map(|_| out.dtype(operand));
+                let real = run(|| method(ones(operand)).dtype());
+                compare(format!("{name}({operand:?})"), expected, real, &mut mismatches);
+                if hits_unreachable(|| method(ones(operand))) {
+                    mismatches.push(format!("- {name}({operand:?}): 검사가 거르지 못하고 unreachable!에 닿음"));
+                }
+            }
+        }
+        report(mismatches);
+    }
+
+    /// shape이 다르면 거부하고, 메시지에 연산 이름이 나오는지
+    #[test]
+    fn array_methods_reject_shape_mismatch() {
+        // 원소 수가 같은 경우도 넣는다. 개수만 보면 놓친다.
+        let shapes = [(vec![2, 3], vec![3, 2]), (vec![2, 2], vec![4]), (vec![2], vec![3]), (vec![3], vec![2]), (vec![1], vec![])];
+        let mut problems = vec![];
+
+        for (name, method, rule, _) in bin_ops() {
+            let dtype = DTYPES.into_iter().find(|&d| run(|| rule(d, d)).is_some()).expect("허용하는 dtype이 없음");
+            for (lhs, rhs) in &shapes {
+                match panic_message(|| method(Array::ones(lhs.clone(), dtype), Array::ones(rhs.clone(), dtype))) {
+                    None => problems.push(format!("- {name}({lhs:?}, {rhs:?}): panic하지 않음")),
+                    Some(m) if !m.contains(&format!("{name}:")) => problems.push(format!("- {name}({lhs:?}, {rhs:?}): 연산 이름이 없음: {m}")),
+                    Some(_) => {}
+                }
+            }
+        }
+        report(problems);
+    }
+
+    /// `Primitive`에 variant를 추가하면 여기서 컴파일이 멈춘다. `primitive_cases`에도 추가할 것.
+    fn primitive_name<T>(op: &Primitive<T>) -> &'static str {
+        match op {
+            Primitive::Add(..) => "Add",
+            Primitive::Sub(..) => "Sub",
+            Primitive::Mul(..) => "Mul",
+            Primitive::Neg(..) => "Neg",
+            Primitive::BroadcastInDim { .. } => "BroadcastInDim",
+            Primitive::ReduceSum { .. } => "ReduceSum",
+        }
+    }
+
+    /// (입력 설명, 연산). 올바른 입력과 잘못된 입력을 함께 넣는다.
+    fn primitive_cases() -> Vec<(String, Primitive<Tensor>)> {
+        let mut cases = vec![];
+        // 일반, 스칼라, 빈 배열
+        for shape in [vec![2, 3], vec![], vec![0], vec![2, 0, 3]] {
+            for lhs in DTYPES {
+                let x = || Tensor::ones(shape.clone(), lhs);
+                let rank = shape.len();
+
+                for rhs in DTYPES {
+                    let y = || Tensor::ones(shape.clone(), rhs);
+                    for op in [Primitive::Add(x(), y()), Primitive::Sub(x(), y()), Primitive::Mul(x(), y())] {
+                        cases.push((format!("{shape:?} {lhs:?}, {rhs:?}"), op));
+                    }
+                }
+                // shape이 다름
+                let other = || Tensor::ones([vec![1], shape.clone()].concat(), lhs);
+                for op in [Primitive::Add(x(), other()), Primitive::Sub(x(), other()), Primitive::Mul(x(), other())] {
+                    cases.push((format!("{shape:?} {lhs:?}, 앞에 1이 붙은 shape"), op));
+                }
+
+                cases.push((format!("{shape:?} {lhs:?}"), Primitive::Neg(x())));
+
+                // 줄이지 않기, 전부 줄이기, 첫 축, 범위 밖, 중복
+                for axes in [vec![], (0..rank).collect(), vec![0], vec![rank], vec![0, 0]] {
+                    cases.push((format!("{shape:?} {lhs:?}, axes={axes:?}"), Primitive::ReduceSum { operand: x(), axes }));
+                }
+
+                // 앞에 축 추가, 길이가 안 맞는 dimensions, 범위 밖, 크기가 안 맞음
+                let bigger = [vec![4], shape.clone()].concat();
+                for (target, dims) in [
+                    (bigger.clone(), (1..=rank).collect::<Vec<_>>()),
+                    (bigger.clone(), vec![0; rank + 1]),
+                    (bigger.clone(), (2..rank + 2).collect()),
+                    (vec![7; rank + 1], (0..rank).collect()),
+                ] {
+                    let case = format!("{shape:?} {lhs:?}, shape={target:?}, dims={dims:?}");
+                    cases.push((case, Primitive::BroadcastInDim { operand: x(), shape: target, broadcast_dimensions: dims }));
+                }
+            }
+        }
+        cases
+    }
+
+    /// `aval_eval`이 말한 shape, dtype과 실제 결과가 같은지
+    #[test]
+    fn primitives_match_aval_eval() {
+        let mut mismatches = vec![];
+        for (input, op) in primitive_cases() {
+            let case = format!("{}({input})", primitive_name(&op));
+            let rule = run(|| aval_eval(&op)).map(|outs| outs.into_iter().map(|a| (a.shape, a.dtype)).collect::<Vec<_>>());
+            let real = run(|| bind(op)).map(|out| vec![(out.shape().to_vec(), out.dtype())]);
+            compare(case, rule, real, &mut mismatches);
+        }
+        report(mismatches);
+    }
 }

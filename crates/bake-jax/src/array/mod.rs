@@ -5,7 +5,7 @@ pub(crate) mod layout;
 pub(crate) mod storage;
 pub(crate) mod scalar;
 mod kernel;
-mod primitive_impl;
+mod primitive;
 pub(crate) mod odometer;
 pub(crate) mod utils;
 

@@ -2,7 +2,7 @@
 //! - CPU: CpuStorage
 //! - GPU: GpuStorage (later)
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub enum Storage {
     Bool(Vec<bool>),
     I64(Vec<i64>),
