@@ -1,16 +1,10 @@
 use crate::array::Array;
+use crate::array::kernel::reduction::*;
 use crate::array::layout::Layout;
 use crate::array::odometer::Odometer;
 use crate::array::storage::Storage;
 use crate::array::utils::numel;
 use crate::primitive::rule::*;
-
-/// (running, value)
-fn reduce_odometer<T: Copy, U: Copy>(dst: &mut[U], src: &[T], src_odo: Odometer, reduction_odo: Odometer, reduce_f: impl Fn(U, T) -> U) {
-    for (src_idx, dst_idx) in src_odo.iter().zip(reduction_odo.iter()) {
-        dst[dst_idx] = reduce_f(dst[dst_idx], src[src_idx]);
-    }
-}
 
 fn kept_dims(rank: usize, axes: &[usize]) -> Vec<usize> {
     let mut reduced = vec![false; rank];
@@ -28,7 +22,7 @@ macro_rules! reduce_op {
         {
             let numel = numel(&$reduced_shape);
             let mut dst = vec![$init; numel];
-            reduce_odometer(&mut dst, $operand, $odo, $reduction_odo, $f);
+            reduce_kernel(&mut dst, $operand, $odo, $reduction_odo, $f);
             Array::from_vec(dst, $reduced_shape)
         }
     };
