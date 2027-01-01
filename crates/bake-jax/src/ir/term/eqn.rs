@@ -1,6 +1,7 @@
 //! `Eqn` term
 //! - equals `JaxprEqn` from Autodidax1
 //! - the operations and variables are recorded here
+
 use super::atom::Atom;
 use super::var::Var;
 use crate::primitive::Primitive;

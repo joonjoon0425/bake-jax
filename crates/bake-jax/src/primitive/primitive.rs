@@ -1,6 +1,8 @@
 //! primitive operation enum
 //! - custom operation implementation is possible via the `CustomOp` enum
 
+use std::fmt::Display;
+
 /// primitive operation
 pub enum Primitive<T> {
     /// elementwise add
@@ -59,5 +61,31 @@ pub fn map_primitive_into<X, Y>(op: Primitive<X>, f: impl Fn(X) -> Y) -> Primiti
         Primitive::ReduceSum { operand, axes } => {
             Primitive::ReduceSum { operand: f(operand), axes }
         }
+    }
+}
+
+impl<T: Display> Display for Primitive<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let prim_str = match self {
+            Primitive::Add(lhs, rhs) => {
+                format!("add {lhs} {rhs}")
+            },
+            Primitive::Mul(lhs, rhs) => {
+                format!("mul {lhs} {rhs}")
+            },
+            Primitive::Sub(lhs, rhs) => {
+                format!("sub {lhs} {rhs}")
+            },
+            Primitive::Neg(operand) => {
+                format!("neg {operand}")
+            },
+            Primitive::BroadcastInDim { operand, shape, broadcast_dimensions } => {
+                format!("broadcast_in_dim[shape={:?}, broadcast_dimensions={:?}] {operand}", shape, broadcast_dimensions)
+            },
+            Primitive::ReduceSum { operand, axes } => {
+                format!("reduce_sum[axes={:?}] {operand}", axes)
+            }
+        };
+        write!(f, "{prim_str}")
     }
 }

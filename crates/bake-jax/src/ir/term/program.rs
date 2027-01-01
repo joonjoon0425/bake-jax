@@ -1,6 +1,7 @@
 //! `Program` term
 //! - equals `Jaxpr` from Autodidax1
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Display;
 use crate::array::scalar::ScalarValue;
 use crate::ir::term::var::VarId;
 use crate::primitive::map_primitive_to;
@@ -60,6 +61,46 @@ impl Program {
         let out_tys = self.outs.iter().map(|a| a.ty(&env)).collect();
 
         ProgramType { in_tys, out_tys }
+    }
+}
+
+impl Display for Program {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // use VarId for var name
+        let in_binders = self.in_binders
+            .iter()
+            .map(|var| {
+                format!("{}", var)
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        let mut eqns_str = Vec::with_capacity(self.eqns.len());
+
+        for eqn in &self.eqns {
+            let out_binders = &eqn.out_binders.iter().map(|var| {
+                format!("{var}")
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+
+            eqns_str.push(format!("{out_binders} = {}", eqn.primitive));
+        }
+
+        let eqns_str = eqns_str.join("\n    ");
+
+        let outs = self.outs.iter().map(|atom|{
+            format!("{atom}")
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+
+        write!(
+            f,
+"{{ lambda ; {in_binders}. let
+    {eqns_str}
+   in ({outs},) }}",
+            )
     }
 }
 
@@ -177,5 +218,10 @@ mod tests {
 
         let ys = vmap(&f, Axes::All(Some(0)))(t(&[1.0, 2.0, 3.0, 4.0], &[2, 2]));
         assert_tensor(&ys, &t(&[2.0, 6.0, 12.0, 20.0], &[2, 2]));
+    }
+
+    #[test]
+    fn display() {
+        println!("{}", square_plus_x());
     }
 }

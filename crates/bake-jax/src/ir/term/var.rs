@@ -1,7 +1,7 @@
 //! `Var` term
 //! - variable term
-use crate::tensor::aval::ShapedArray;
-use std::cell::Cell;
+use crate::tensor::{DType, aval::ShapedArray};
+use std::{cell::Cell, fmt::Display};
 
 /// `Var` term
 /// - variable term
@@ -29,8 +29,18 @@ impl Var {
     }
 
     /// get the aval
-    pub fn aval(&self) -> ShapedArray {
-        self.aval.clone()
+    pub fn aval(&self) -> ShapedArray { self.aval.clone() }
+
+    /// get the dtype
+    pub fn dtype(&self) -> DType { self.aval.dtype }
+
+    /// get the shape
+    pub fn shape(&self) -> &[usize] { &self.aval.shape }
+}
+
+impl Display for Var {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "var{}:{:?}{:?}", self.id.0, self.dtype(), self.shape())
     }
 }
 

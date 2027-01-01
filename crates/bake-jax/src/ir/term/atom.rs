@@ -4,6 +4,7 @@ use super::var::{Var, VarId};
 use crate::array::scalar::ScalarValue;
 use crate::tensor::aval::ShapedArray;
 use std::collections::BTreeSet;
+use std::fmt::Display;
 /// `Atom` term
 /// - two variants: `Var` for variables and `Lit` for fixed literals
 pub enum Atom {
@@ -37,6 +38,23 @@ impl Atom {
             },
             Atom::Lit(lit) => {
                 ShapedArray { shape: vec![], dtype: lit.dtype() }
+            }
+        }
+    }
+}
+
+impl Display for Atom {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Atom::Lit(val) => {
+                match val {
+                    ScalarValue::Bool(val) => { write!(f, "{val}:Bool[]") },
+                    ScalarValue::I64(val) => { write!(f, "{val}:I64[]") },
+                    ScalarValue::F64(val) => { write!(f, "{val}:F64[]") },
+                }
+            },
+            Atom::Var(var) => { 
+                write!(f, "var{}", var.id().0)
             }
         }
     }
