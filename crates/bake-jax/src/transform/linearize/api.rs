@@ -20,6 +20,18 @@ use crate::tree::{Tree, tree_flatten, tree_unflatten};
 /// # Returns
 /// - tuple of f(primal) and linearized f (taylor expansion with degree 1) at point primal
 pub fn linearize<Input: Tree, Output: Tree, F: Fn(Input) -> Output>(f: F, primal: Input) -> (Output, impl Fn(Input) -> Output) {
+    let (output, (program, consts_value, output_structure)) = linearize_with_program(f, primal);
+    
+    let linearized = move |input: Input| {
+        let (input_flattened, _) = tree_flatten(input);
+        let output_flattened = eval_program(&program, consts_value.clone(), input_flattened);
+        tree_unflatten(&output_structure, output_flattened)
+    };
+
+    (output, linearized)
+}
+
+pub(crate) fn linearize_with_program<Input: Tree, Output: Tree, F: Fn(Input) -> Output>(f: F, primal: Input) -> (Output, (Program, Vec<Tensor>, Output::Structure)) {
     // get current interpreter
     let current = current_interpreter();
     let builder = RefCell::new(IrBuilder::new());
@@ -104,14 +116,7 @@ pub fn linearize<Input: Tree, Output: Tree, F: Fn(Input) -> Output>(f: F, primal
     let program = Program::new(consts_binders, in_binders, eqns, tangent_output_atom);
     // check if the created program is correct...
     program.ty();
-
-    let linearized = move |input: Input| {
-        let (input_flattened, _) = tree_flatten(input);
-        let output_flattened = eval_program(&program, consts_value.clone(), input_flattened);
-        tree_unflatten(&output_structure, output_flattened)
-    };
-
-    (primal, linearized)
+    (primal, (program, consts_value, output_structure))
 }
 
 #[cfg(test)]
