@@ -5,8 +5,9 @@ use std::rc::Rc;
 use crate::primitive::Primitive;
 use crate::tensor::Tensor;
 use crate::transform::jvp::JvpInterpreter;
+use crate::transform::record::RecordInterpreter;
 use crate::transform::vmap::VmapInterpreter;
-use crate::transform::{eval, jvp, vmap};
+use crate::transform::{eval, jvp, vmap, record};
 
 /// interpreter enum
 #[derive(Debug, Clone)]
@@ -17,6 +18,8 @@ pub enum Interpreter {
     Jvp(Rc<JvpInterpreter>),
     /// vmap interpreter
     Vmap(Rc<VmapInterpreter>),
+    /// record interpreter
+    Record(Rc<RecordInterpreter>)
 }
 
 impl Interpreter {
@@ -26,6 +29,7 @@ impl Interpreter {
             Interpreter::Eval => eval::process(op),
             Interpreter::Jvp(interpreter) => jvp::process(op, interpreter.clone()),
             Interpreter::Vmap(interpreter) => vmap::process(op, interpreter.clone()),
+            Interpreter::Record(interpreter) => record::process(op, interpreter.clone()),
         }
     }
 }

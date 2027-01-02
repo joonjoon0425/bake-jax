@@ -44,7 +44,7 @@ impl Program {
                 atom.ty(&env)
             });
             let out_tys = aval_eval(&in_tys);
-            assert_eq!(out_tys.len(), eqn.out_binders.len(), "Program::ty: out_ty.len() and eqn.outs.len() does not matches");
+            assert_eq!(out_tys.len(), eqn.out_binders.len(), "Program::ty: out_tys.len() and eqn.out_binders.len() does not matches");
             // assertion
             for (out, out_ty) in eqn.out_binders().iter().zip(out_tys.iter()) {
                 let out_aval = out.aval();

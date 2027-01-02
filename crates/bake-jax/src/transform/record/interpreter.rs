@@ -3,36 +3,27 @@ use std::cell::RefCell;
 
 use crate::ir::term::eqn::Eqn;
 use crate::ir::term::var::Var;
+use crate::primitive::Primitive;
 use crate::tensor::Tensor;
 use crate::tensor::aval::ShapedArray;
 use crate::tensor::tracer::RecordTracer;
 
 #[derive(Debug)]
-pub struct RecordInterpreter { builder: RefCell<IrBuilder> }
+pub struct RecordInterpreter { pub(crate) builder: RefCell<IrBuilder> }
 
 impl RecordInterpreter {
-    pub fn new_arg(self, aval: ShapedArray) {
-        let mut builder = self.builder.borrow_mut();
-        builder.new_arg(aval);
-    }
-
+    
 }
 
 #[derive(Debug)]
 pub struct IrBuilder {
-    args: Vec<Var>,
     eqns: Vec<Eqn>,
     consts: Vec<(Var, Tensor)>,
 }
 
 impl IrBuilder {
     pub fn new() -> Self {
-        Self { eqns: Vec::new(), args: Vec::new(), consts: Vec::new() }
-    }
-
-    pub fn new_arg(&mut self, aval: ShapedArray) {
-        let var = Var::new(aval);
-        self.args.push(var);
+        Self { eqns: Vec::new(), consts: Vec::new() }
     }
 
     pub fn add_eqn(&mut self, eqn: Eqn) {
@@ -45,6 +36,6 @@ impl IrBuilder {
 
 }
 
-pub(crate) fn process() {
+pub(crate) fn process(op: Primitive<Tensor>, interpreter: Rc<RecordInterpreter>) -> Tensor {
 
 }
