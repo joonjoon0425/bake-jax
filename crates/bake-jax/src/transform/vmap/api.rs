@@ -14,7 +14,6 @@ pub fn vmap<Input: Tree, Output: Tree, F: Fn(Input) -> Output>(f: F, in_axes: Ax
     move |input: Input| {
         let (flattened_input, input_structure) = tree_flatten(input);
         let flattened_axes = tree_flatten_axes(&input_structure, &in_axes);
-        let mut flattened_tracer = Vec::with_capacity(flattened_input.len());
 
         let mut batch_size = None;
         // get the batch size
@@ -37,6 +36,7 @@ pub fn vmap<Input: Tree, Output: Tree, F: Fn(Input) -> Output>(f: F, in_axes: Ax
 
         let guard = InterpreterGuard::new(interpreter);
 
+        let mut flattened_tracer = Vec::with_capacity(flattened_input.len());
         for (input, in_axes) in flattened_input.into_iter().zip(flattened_axes.into_iter()) {
             let tracer = match in_axes {
                 // batches

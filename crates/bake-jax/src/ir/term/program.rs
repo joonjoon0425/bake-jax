@@ -14,6 +14,7 @@ use super::atom::Atom;
 /// `Program` term
 /// - equals `Jaxpr` from Autodidax1
 pub struct Program {
+    consts_binders: Vec<Var>,
     in_binders: Vec<Var>,
     eqns: Vec<Eqn>,
     outs: Vec<Atom>,
@@ -21,17 +22,23 @@ pub struct Program {
 
 impl Program {
     /// create a new `Program`
-    pub fn new(in_binders: Vec<Var>, eqns: Vec<Eqn>, outs: Vec<Atom>) -> Self {
-        Self { in_binders, eqns, outs }
+    pub fn new(consts_binders: Vec<Var>, in_binders: Vec<Var>, eqns: Vec<Eqn>, outs: Vec<Atom>) -> Self {
+        Self { consts_binders, in_binders, eqns, outs }
     }
 
     /// return the type of `Program`
     /// # Panics
+    /// - `consts_binders` contains same variable more than once
     /// - `in_binders` contains same variable more than once
     /// - `outs` has incompatible dtype and shape for some `eqns`
-    /// - some `out_binders` of some `eqns` has unbounded variable 
+    /// - some `out_binders` of some `eqns` appears more than twice
     pub fn ty(&self) -> ProgramType {
         let mut env = BTreeSet::new();
+        // put consts in env
+        for consts in &self.consts_binders {
+            assert!(!env.contains(&consts.id()), "Program::ty: the program has same consts in consts_binders");
+            env.insert(consts.id());
+        }
 
         for var in &self.in_binders {
             assert!(!env.contains(&var.id()), "Program::ty: the program has same variables in in_binders");
@@ -52,28 +59,28 @@ impl Program {
                 assert_eq!(out_aval.shape, out_ty.shape, "Program::ty: out dtype and out_ty shape does not matches: out: {:?}, out_ty: {:?}", out_aval.shape, out_ty.shape);
             }
             for out in eqn.out_binders() {
-                assert!(!env.contains(&out.id()), "Program::ty: the out_binder variable is unbounded: id: {}", out.id().0);
+                assert!(!env.contains(&out.id()), "Program::ty: the same out_binder variable appears more than twice: id: {}", out.id().0);
                 env.insert(out.id());
             }
         }
 
+        let consts_tys = self.consts_binders.iter().map(|v| v.aval()).collect();
         let in_tys = self.in_binders.iter().map(|v| v.aval()).collect();
         let out_tys = self.outs.iter().map(|a| a.ty(&env)).collect();
 
-        ProgramType { in_tys, out_tys }
+        ProgramType { consts_tys, in_tys, out_tys }
     }
 }
 
 impl Display for Program {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let consts_binders = self.consts_binders
+            .iter()
+            .map(|consts| { format!("{}", consts) }).collect::<Vec<_>>().join(" ");
         // use VarId for var name
         let in_binders = self.in_binders
             .iter()
-            .map(|var| {
-                format!("{}", var)
-            })
-            .collect::<Vec<_>>()
-            .join(" ");
+            .map(|var| { format!("{}", var) }).collect::<Vec<_>>().join(" ");
 
         let mut eqns_str = Vec::with_capacity(self.eqns.len());
 
@@ -97,7 +104,7 @@ impl Display for Program {
 
         write!(
             f,
-"{{ lambda ; {in_binders}. let
+"{{ lambda {consts_binders}; {in_binders}. let
     {eqns_str}
    in ({outs},) }}",
             )
@@ -107,14 +114,35 @@ impl Display for Program {
 /// `ProgramType` type
 /// - type for the `Program` struct
 pub struct ProgramType {
+    consts_tys: Vec<ShapedArray>,
     in_tys: Vec<ShapedArray>,
     out_tys: Vec<ShapedArray>,
 }
 
 /// evaluate the program
-pub fn eval_program(program: &Program, args: Vec<Tensor>) -> Vec<Tensor> {
-    let mut env = BTreeMap::new();
+/// - with debug assertion of type (the shape and dtype of given `Tensor` inputs)
+pub fn eval_program(program: &Program, consts: Vec<Tensor>, args: Vec<Tensor>) -> Vec<Tensor> {
+    assert_eq!(program.consts_binders.len(), consts.len(), "eval_program: consts_binders length and given consts length mismatch");
     assert_eq!(program.in_binders.len(), args.len(), "eval_program: in_binders length and args length mismatch");
+
+    #[cfg(debug_assertions)] {
+        for (pc, c) in program.consts_binders.iter().zip(&consts) {
+            assert_eq!(pc.dtype(), c.dtype(), "eval_program: consts dtype mismatch: id: {}, expected {:?}, got {:?}", pc.id().0, pc.dtype(), c.dtype());
+            assert_eq!(pc.shape(), c.shape(), "eval_program: consts shape mismatch: id: {}, expected {:?}, got {:?}", pc.id().0, pc.shape(), c.shape());
+        }
+        for (pa, a) in program.in_binders.iter().zip(&args) {
+            assert_eq!(pa.dtype(), a.dtype(), "eval_program: input dtype mismatch: id: {}, expected {:?}, got {:?}", pa.id().0, pa.dtype(), a.dtype());
+            assert_eq!(pa.shape(), a.shape(), "eval_program: input shape mismatch: id: {}, expected {:?}, got {:?}", pa.id().0, pa.shape(), a.shape());
+        }
+    }
+
+    let mut env = BTreeMap::new();
+    
+    // put consts first
+    for (consts_binder, const_val) in program.consts_binders.iter().zip(consts.into_iter()) {
+        env.insert(consts_binder.id(), const_val);
+    }
+    
     for (in_binder, val) in program.in_binders.iter().zip(args.into_iter()) {
         env.insert(in_binder.id(), val);
     }
@@ -133,9 +161,9 @@ pub fn eval_program(program: &Program, args: Vec<Tensor>) -> Vec<Tensor> {
 }
 
 /// return the closure corresponding to given program
-pub fn program_into_fn(program: Program) -> impl Fn(Vec<Tensor>) -> Vec<Tensor> {
+pub fn program_into_fn(program: Program, consts: Vec<Tensor>) -> impl Fn(Vec<Tensor>) -> Vec<Tensor> {
     move |args: Vec<Tensor>| {
-        eval_program(&program, args)
+        eval_program(&program, consts.clone(), args)
     }
 }
 
@@ -187,7 +215,7 @@ mod tests {
             Eqn::new(Primitive::Add(atom(&y), atom(&x)), vec![z.clone()]),
         ];
         let outs = vec![atom(&z)];
-        Program::new(vec![x], eqns, outs)
+        Program::new(vec![], vec![x], eqns, outs)
     }
 
     #[test]
@@ -201,7 +229,7 @@ mod tests {
     /// 한 프로그램을 여러 번 실행
     #[test]
     fn run_twice() {
-        let f = program_into_fn(square_plus_x());
+        let f = program_into_fn(square_plus_x(), vec![]);
         assert_tensor(&f(vec![t(&[2.0, 3.0], &[2])])[0], &t(&[6.0, 12.0], &[2]));
         assert_tensor(&f(vec![t(&[0.0, -1.0], &[2])])[0], &t(&[0.0, 0.0], &[2]));
     }
@@ -209,7 +237,7 @@ mod tests {
     /// d(x * x + x) = 2x + 1
     #[test]
     fn inside_transforms() {
-        let f = program_into_fn(square_plus_x());
+        let f = program_into_fn(square_plus_x(), vec![]);
         let f = |x: Tensor| f(vec![x]).remove(0);
 
         let (y, dy) = jvp(&f, t(&[2.0, 3.0], &[2]), t(&[1.0, 1.0], &[2]));
