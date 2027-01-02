@@ -43,29 +43,20 @@ impl Tensor {
     /// create array filled with zeros
     /// - same shape and device as given array
     pub fn zeros_like(tensor: &Tensor) -> Self {
-        match tensor {
-            Tensor::Concrete(array) => Tensor::Concrete(Rc::new(Array::zeros_like(array.aval()))),
-            Tensor::Traced(tracer) => Tensor::Concrete(Rc::new(Array::zeros(tracer.aval().shape, tracer.aval().dtype)))
-        }
+        Tensor::Concrete(Rc::new(Array::zeros_like(tensor.aval())))
     }
 
     /// create array filled with ones
     /// - same shape and device as given array
     pub fn ones_like(tensor: &Tensor) -> Self {
-        match tensor {
-            Tensor::Concrete(array) => Tensor::Concrete(Rc::new(Array::ones_like(array.aval()))),
-            Tensor::Traced(tracer) => Tensor::Concrete(Rc::new(Array::ones(tracer.aval().shape, tracer.aval().dtype)))
-        }
+        Tensor::Concrete(Rc::new(Array::ones_like(tensor.aval())))
     }
 
     /// create array filled with given value
     /// - same shape and device as given array
     /// - promotes the value to given array dtype
     pub fn full_like<S: Scalar>(tensor: &Tensor, value: S) -> Self {
-        match tensor {
-            Tensor::Concrete(array) => Tensor::Concrete(Rc::new(Array::full_like(array.aval(), value))),
-            Tensor::Traced(tracer) => Tensor::Concrete(Rc::new(Array::full_like(tracer.aval(), value)))
-        }
+        Tensor::Concrete(Rc::new(Array::full_like(tensor.aval(), value)))
     }
 }
 

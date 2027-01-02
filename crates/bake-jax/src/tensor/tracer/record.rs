@@ -10,6 +10,7 @@ use crate::transform::record::RecordInterpreter;
 pub struct RecordTracer {
     /// record interpreter
     pub interpreter: Rc<RecordInterpreter>,
+    /// corresponding `Var` in the intermediate representation
     pub var: Var,
 }
 

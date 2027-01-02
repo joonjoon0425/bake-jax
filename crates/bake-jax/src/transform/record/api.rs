@@ -12,7 +12,7 @@ use crate::tree::{Tree, tree_flatten, tree_unflatten};
 use crate::ir::term::program::Program;
 
 /// intermeditate representation record transformation
-pub fn record<Input: Tree, Output: Tree, F: Fn(Input) -> Output>(f: F, input: Input) -> (Program, Vec<Tensor>) {
+pub fn record<Input: Tree, Output: Tree, F: Fn(Input) -> Output>(f: F, input: Input) -> (Program, Vec<Tensor>, Output::Structure) {
     // create new builder and interpreter
     let builder = RefCell::new(IrBuilder::new());
     let record_interpreter = Rc::new(RecordInterpreter { builder });
@@ -33,7 +33,7 @@ pub fn record<Input: Tree, Output: Tree, F: Fn(Input) -> Output>(f: F, input: In
     let output = f(tracer);
     drop(guard);
 
-    let (output_flattened, _output_structure) = tree_flatten(output);
+    let (output_flattened, output_structure) = tree_flatten(output);
     let mut output_atom_flattened = Vec::with_capacity(output_flattened.len());
     for output in output_flattened {
         let output = RecordInterpreter::to_atom(record_interpreter.clone(), output);
@@ -42,10 +42,10 @@ pub fn record<Input: Tree, Output: Tree, F: Fn(Input) -> Output>(f: F, input: In
 
     let mut builder = record_interpreter.builder.borrow_mut();
     let eqns = builder.take_eqns();
-    let (consts_binders, consts_value): (Vec<Var>, Vec<Tensor>) = builder.take_consts().into_iter().map(|(var, tensor)| (var, tensor)).collect();
+    let (consts_binders, consts_value): (Vec<Var>, Vec<Tensor>) = builder.take_consts().into_iter().collect();
     
     let program = Program::new(consts_binders, input_binders, eqns, output_atom_flattened);
     // check if the created program is correct...
     program.ty();
-    (program, consts_value)
+    (program, consts_value, output_structure)
 }

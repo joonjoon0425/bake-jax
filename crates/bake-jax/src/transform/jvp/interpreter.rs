@@ -16,10 +16,10 @@ pub(crate) fn process(op: Primitive<Tensor>, interpreter: Rc<JvpInterpreter>) ->
     // pull up the tracers to jvp
     // - zero tangent for constant values
     // - zero tangent for jvp tracers other than current one
-    let op = map_primitive_into(op, |t: Tensor| {
-        match t {
+    let op = map_primitive_into(op, |tensor: Tensor| {
+        match tensor {
             // zero tangent for constant values
-            Tensor::Concrete(_) => Dual { primal: t, tangent: None },
+            Tensor::Concrete(_) => Dual { primal: tensor, tangent: None },
             Tensor::Traced(t) => {
                 match &*t {
                     Tracer::Jvp(jvp_t) => {
